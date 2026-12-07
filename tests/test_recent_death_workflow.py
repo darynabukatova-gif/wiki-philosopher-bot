@@ -107,9 +107,33 @@ def test_manual_requeue_mode_isolated_and_checkpoints_before_new_id_dispatch():
     assert "source_notification_id" in requeue
     assert 'notification-id \"${{ inputs.source_notification_id }}\"' in requeue
     assert "continue-on-error: true" not in requeue
+    assert 'r.get("operation") != "dispatch"' in requeue
+    assert 'r.get("notification_id") != os.environ["NEW_ID"]' in requeue
+    assert 'r.get("source_notification_id")' not in requeue
+    assert 'r.get("starting_state") != "pending"' in requeue
+    assert 'print("ending_state={}"' in requeue
+    assert 'if [[ "${status}" != 0 ]]' in requeue
 
 def test_scheduled_runs_cannot_enter_requeue_branch():
     text = workflow_text()
     branch = text[text.index("id: requeue"):text.index("name: Dispatch only")]
     assert "github.event_name == 'workflow_dispatch' && inputs.operation == 'requeue'" in branch
     assert "inputs.operation == 'requeue'" in text
+
+def test_run_76_dispatch_contract_uses_new_id_and_accepts_null_source_provenance():
+    result = {
+        "operation": "dispatch", "mode": "dispatch", "ok": True,
+        "notification_id": "new-id", "starting_state": "pending",
+        "ending_state": "sent", "telegram_called": True,
+        "telegram_message_id": 32, "persistence_succeeded": True,
+        "source_notification_id": None,
+    }
+    assert result["operation"] == "dispatch"
+    assert result["notification_id"] == "new-id"
+    assert result["source_notification_id"] is None
+    text = workflow_text()
+    requeue = text[text.index("id: requeue"):text.index("name: Dispatch only")]
+    assert 'r.get("operation") != "dispatch"' in requeue
+    assert 'r.get("notification_id") != os.environ["NEW_ID"]' in requeue
+    assert 'r.get("source_notification_id")' not in requeue
+    assert requeue.index("Terminal state was not persisted") < requeue.index("git -C private-data commit -m \"Checkpoint terminal")

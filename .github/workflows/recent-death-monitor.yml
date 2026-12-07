@@ -223,11 +223,17 @@ jobs:
           wiki-philosopher-dispatch-recent-death --data-folder private-data --notification-id "${{ steps.requeue.outputs.new_notification_id }}" --confirm-pending-dispatch --result-json "${result_path}"
           status=$?
           set -e
-          RESULT_PATH="${result_path}" NEW_ID="${{ steps.requeue.outputs.new_notification_id }}" python - <<'PY'
+          RESULT_PATH="${result_path}" NEW_ID="${{ steps.requeue.outputs.new_notification_id }}" DISPATCH_STATUS="${status}" python - <<'PY' >> "${GITHUB_OUTPUT}"
           import json, os
           r=json.load(open(os.environ["RESULT_PATH"], encoding="utf-8"))
-          if r.get("operation") != "recent-death-dispatch" or r.get("notification_id") != os.environ["NEW_ID"]: raise SystemExit("Unexpected dispatch result.")
+          # Dispatch identity is the new notification ID; requeue provenance is
+          # reported by the preceding operation and is not echoed here.
+          if r.get("operation") != "dispatch" or r.get("notification_id") != os.environ["NEW_ID"]: raise SystemExit("Unexpected dispatch result.")
+          if r.get("starting_state") != "pending": raise SystemExit("Dispatch did not start from pending.")
           if r.get("persistence_succeeded") is not True or r.get("ending_state") not in ("sent","failed","unknown"): raise SystemExit("Terminal state was not persisted; manual reconciliation required.")
+          print("persistence_succeeded=true")
+          print("ending_state={}".format(r["ending_state"]))
+          print("dispatch_status={}".format(os.environ["DISPATCH_STATUS"]))
           PY
           cp -- private-data/database.jsonl data/database.jsonl
           git -C private-data add -- database.jsonl
