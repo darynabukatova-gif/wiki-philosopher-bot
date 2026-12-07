@@ -33,6 +33,7 @@ class RecentDeathOperationResult:
     error_kind: Optional[str] = None
     error_summary: Optional[str] = None
     persistence_succeeded: bool = False
+    source_notification_id: Optional[str] = None
 
     def as_report(self):
         return self.__dict__.copy()
