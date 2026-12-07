@@ -354,6 +354,9 @@ The installed console commands are:
 - `wiki-philosopher-prepare-post`
 - `wiki-philosopher-dispatch-post`
 - `wiki-philosopher-reconcile-post`
+- `wiki-philosopher-data-quality-report` (read-only whole-dataset completeness,
+  life-date, quote, link, posting, and outbox audit; writes JSON under
+  `reports/data-quality/` or to `--json PATH` and never contacts the network)
 
 Where supported, run `--dry-run` first and use `--apply` only after reviewing
 the result. Dangerous maintenance applies create one verified pre-apply
