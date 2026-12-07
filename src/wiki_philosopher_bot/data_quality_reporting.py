@@ -260,7 +260,8 @@ def _outbox_section(database):
     }
 
 
-def _quality_findings(entries):
+def quality_findings_for_accepted_entries(entries):
+    """Run the Phase 10A checks on the supplied accepted records only."""
     findings = {
         "death_before_birth_year": [],
         "equal_birth_death_year": [],
@@ -436,7 +437,7 @@ def build_data_quality_report(database, canonical_database_sha256=None, generate
             "unposted_but_not_currently_postable_by_reason": dict(sorted(not_postable_reasons.items())),
         },
         "outbox_health": _outbox_section(database),
-        "data_quality_findings": _quality_findings(accepted),
+        "data_quality_findings": quality_findings_for_accepted_entries(accepted),
         "recent_death_readiness": _recent_death_section(accepted),
     }
     return report

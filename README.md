@@ -360,6 +360,10 @@ The installed console commands are:
 - `wiki-philosopher-triage-data-quality` (read-only, record-level triage of the
   concrete quality findings; defaults to
   `reports/data-quality/exception-triage.json`)
+- `wiki-philosopher-propose-reviewed-birth-years --data-folder ../wiki-philosopher-bot-data
+  --json /tmp/phase10a3-reviewed-correction-proposal.json` previews only the three
+  operator-reviewed birth years, with before/after headings, summary checks and
+  readiness. The report must be outside the data folder; there is no apply mode.
 
 Where supported, run `--dry-run` first and use `--apply` only after reviewing
 the result. Dangerous maintenance applies create one verified pre-apply
