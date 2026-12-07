@@ -64,6 +64,18 @@ def _signed_year(value):
     return None
 
 
+def death_year_precedes_birth_year(birth_year, death_year):
+    """Whether signed chronological year values place death before birth.
+
+    Wikidata's signed year representation orders BCE values numerically too:
+    -200 (200 BCE) precedes -150 (150 BCE), and there is no BCE-specific
+    comparison reversal.
+    """
+    birth = _signed_year(birth_year)
+    death = _signed_year(death_year)
+    return birth is not None and death is not None and death < birth
+
+
 def _structured(evidence):
     return isinstance(evidence, dict)
 
@@ -267,7 +279,7 @@ def _quality_findings(entries):
         birth_year = _signed_year(wikidata.get("birth_year"))
         death_year = _signed_year(wikidata.get("death_year"))
         if birth_year is not None and death_year is not None:
-            if death_year < birth_year:
+            if death_year_precedes_birth_year(birth_year, death_year):
                 findings["death_before_birth_year"].append(dict(title_ref, birth_year=birth_year, death_year=death_year))
             if death_year == birth_year:
                 findings["equal_birth_death_year"].append(dict(title_ref, year=birth_year))

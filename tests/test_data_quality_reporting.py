@@ -3,7 +3,10 @@ from datetime import datetime, timezone
 import hashlib
 import json
 
-from wiki_philosopher_bot.data_quality_reporting import build_data_quality_report
+from wiki_philosopher_bot.data_quality_reporting import (
+    build_data_quality_report,
+    death_year_precedes_birth_year,
+)
 from wiki_philosopher_bot.database_schema import (
     make_empty_database_entry,
     make_pending_posting_attempt,
@@ -113,4 +116,23 @@ def test_cli_writes_only_requested_report_and_preserves_database(tmp_path):
     report = json.loads(output.read_text(encoding="utf-8"))
     assert report["canonical_database_unchanged"] is True
     assert not list(tmp_path.glob("**/*backup*"))
+
+
+def test_signed_year_chronology_uses_numeric_order_for_bce_and_ce():
+    cases = (
+        (-200, -150, False),
+        (-150, -200, True),
+        (100, 150, False),
+        (150, 100, True),
+        (-10, 20, False),
+    )
+    for index, (birth, death, expected) in enumerate(cases):
+        assert death_year_precedes_birth_year(birth, death) is expected
+        entry = accepted("Chronology {}".format(index))
+        entry["wikidata"].update({"birth_year": birth, "death_year": death})
+        report = build_data_quality_report({entry["title"]: entry})
+        matches = report["data_quality_findings"]["death_before_birth_year"]["records"]
+        assert bool(matches) is expected
+        short_lifespan = report["data_quality_findings"]["positive_ce_apparent_lifespan_le_10"]["records"]
+        assert short_lifespan == []
 
