@@ -1,0 +1,136 @@
+"""Pure, reviewable proposed life-date presentation policy (Phase 9B.1)."""
+
+from wiki_philosopher_bot.presentation import format_life_year
+from wiki_philosopher_bot.wikipedia_api import classify_wikidata_life_date
+
+
+_POINT = {"day", "month", "year"}
+_COARSE_REASONS = {
+    "decade": "coarse_decade", "century": "coarse_century",
+    "millennium": "coarse_millennium", "broader_than_millennium": "broader_than_millennium",
+    "bounded_range": "bounded_range", "unknown": "unknown_precision",
+}
+
+
+def _valid_year(value):
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _side(record, side):
+    wikidata = record.get("wikidata", {}) if isinstance(record, dict) else {}
+    legacy = wikidata.get(side + "_year")
+    evidence = wikidata.get(side + "_time")
+    result = {"source": "suppressed", "structured_category": None,
+              "selected_year": None, "formatted_year": None,
+              "approximate": False, "displayable": False,
+              "suppression_reason": None}
+    if evidence is None:
+        if _valid_year(legacy):
+            result.update(source="legacy_fallback", selected_year=legacy,
+                          formatted_year=format_life_year(legacy), displayable=True)
+        else:
+            result["suppression_reason"] = "unknown"
+        return result
+    category = classify_wikidata_life_date(evidence)
+    result["structured_category"] = category
+    if category not in _POINT | {"approximate_year"}:
+        result["suppression_reason"] = _COARSE_REASONS.get(category, "unknown_precision")
+        return result
+    year = evidence.get("year") if isinstance(evidence, dict) else None
+    if not _valid_year(year):
+        result["suppression_reason"] = "unknown_precision"
+        return result
+    if _valid_year(legacy) and legacy != year:
+        result.update(selected_year=year, suppression_reason="legacy_year_conflict")
+        return result
+    approximate = category == "approximate_year"
+    value = format_life_year(year)
+    result.update(source="structured", selected_year=year,
+                  formatted_year=("c. " + value if approximate else value),
+                  approximate=approximate, displayable=True)
+    raw = evidence.get("raw_time") if isinstance(evidence, dict) else None
+    legacy_date = wikidata.get(side + "_date")
+    if isinstance(legacy_date, str) and category == "day" and isinstance(raw, str):
+        result["exact_date_conflict_year_safe"] = legacy_date != raw[1:11]
+    return result
+
+
+def format_life_dates(record):
+    """Return a structured proposed compact suffix without mutating records."""
+    birth, death = _side(record, "birth"), _side(record, "death")
+    if birth["displayable"] and death["displayable"]:
+        by, dy = birth["selected_year"], death["selected_year"]
+        if by > dy:
+            if birth["source"] == "structured" and death["source"] == "legacy_fallback":
+                death.update(source="suppressed", displayable=False, suppression_reason="mixed_chronology_conflict")
+            elif death["source"] == "structured" and birth["source"] == "legacy_fallback":
+                birth.update(source="suppressed", displayable=False, suppression_reason="mixed_chronology_conflict")
+            elif birth["source"] == death["source"] == "structured":
+                birth.update(source="suppressed", displayable=False, suppression_reason="structured_chronology_conflict")
+                death.update(source="suppressed", displayable=False, suppression_reason="structured_chronology_conflict")
+            else:
+                birth.update(source="suppressed", displayable=False, suppression_reason="suspicious_legacy_reverse_chronology")
+                death.update(source="suppressed", displayable=False, suppression_reason="suspicious_legacy_reverse_chronology")
+        elif by == dy and birth["source"] == death["source"] == "legacy_fallback":
+            birth.update(source="suppressed", displayable=False, suppression_reason="suspicious_legacy_equal_years")
+            death.update(source="suppressed", displayable=False, suppression_reason="suspicious_legacy_equal_years")
+    if birth["displayable"] and death["displayable"]:
+        text = "({}–{})".format(birth["formatted_year"], death["formatted_year"])
+    elif birth["displayable"]:
+        text = "(born {})".format(birth["formatted_year"])
+    elif death["displayable"]:
+        text = "(died {})".format(death["formatted_year"])
+    else:
+        text = ""
+    return {"text": text, "birth": birth, "death": death}
+
+
+def _format_bound(year, suffix=""):
+    return "c. {}{}".format(format_life_year(year), suffix)
+
+
+def format_life_dates_coarse_candidate(record):
+    """Audit-only candidate: paired P1319/P1326 values are explicit bounds.
+
+    Bare Wikidata century/decade/millennium precision remains suppressed.  This
+    intentionally avoids claiming a century interval from its raw anchor year.
+    """
+    result = format_life_dates(record)
+    wikidata = record.get("wikidata", {}) if isinstance(record, dict) else {}
+    for side in ("birth", "death"):
+        evidence = wikidata.get(side + "_time")
+        qualifiers = evidence.get("qualifiers") if isinstance(evidence, dict) else None
+        earliest = qualifiers.get("P1319") if isinstance(qualifiers, dict) else None
+        latest = qualifiers.get("P1326") if isinstance(qualifiers, dict) else None
+        if not (isinstance(earliest, dict) and isinstance(latest, dict)
+                and _valid_year(earliest.get("year")) and _valid_year(latest.get("year"))):
+            continue
+        start, end = earliest["year"], latest["year"]
+        if start > end:
+            continue
+        # A single BCE/CE suffix is readable only when both bounds share era.
+        if (start < 0) == (end < 0):
+            if start < 0:
+                label = "c. {}–{} BCE".format(-start, -end)
+            else:
+                label = "c. {}–{}".format(start, end)
+        else:
+            label = "{}–{}".format(_format_bound(start), _format_bound(end))
+        decision = result[side]
+        decision.update(source="structured_range_candidate", selected_year=None,
+                        formatted_year=label, approximate=True, displayable=True,
+                        suppression_reason=None, structured_category="bounded_range")
+    birth, death = result["birth"], result["death"]
+    if birth["displayable"] and death["displayable"]:
+        if birth["formatted_year"] == death["formatted_year"]:
+            text = "({})".format(birth["formatted_year"])
+        else:
+            text = "({}–{})".format(birth["formatted_year"], death["formatted_year"])
+    elif birth["displayable"]:
+        text = "(born {})".format(birth["formatted_year"])
+    elif death["displayable"]:
+        text = "(died {})".format(death["formatted_year"])
+    else:
+        text = ""
+    result["text"] = text
+    return result
