@@ -292,10 +292,8 @@ def prepare_philosopher_message(philosopher, selected_quote=None):
     summary = philosopher.get("summary", {}).get("text")
     summary = summary or "No summary available."
     
-    years = (
-        "" if has_definite_summary_life_date_conflict(philosopher)
-        else format_life_years(birth, death)
-    )
+    from wiki_philosopher_bot.life_date_presentation import format_life_dates_coarse_disambiguated
+    years = format_life_dates_coarse_disambiguated(philosopher)["text"]
 
     wiki_title = title.replace(" ", "_")
 
