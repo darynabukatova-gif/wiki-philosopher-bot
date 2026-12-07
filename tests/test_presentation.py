@@ -231,7 +231,7 @@ def test_format_life_years_handles_bce_ce_and_unknown_dates(
     assert presentation.format_life_years(birth, death) == expected
 
 
-def test_summary_life_date_conflict_suppresses_only_heading_years():
+def test_summary_life_date_conflict_does_not_change_new_local_life_date_policy():
     philosopher = make_empty_database_entry("Catherine Descartes")
     original_summary = (
         "Catherine Descartes (1637–1706) was a French poet and philosopher."
@@ -245,8 +245,7 @@ def test_summary_life_date_conflict_suppresses_only_heading_years():
 
     message = presentation.prepare_philosopher_message(philosopher, None).message_text
 
-    assert "<b>Catherine Descartes</b>" in message
-    assert "(1637–1715)" not in message
+    assert "<b>Catherine Descartes (1637–1715)</b>" in message
     assert original_summary in message
     assert philosopher["summary"]["text"] == original_summary
 
