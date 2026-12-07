@@ -11,6 +11,20 @@ on:
         description: 'Optional exact canonical title (leave blank for normal scan)'
         required: false
         type: string
+      operation:
+        description: 'Manual operation (scheduled runs always use discover)'
+        required: false
+        type: choice
+        options: [discover, requeue]
+        default: discover
+      source_notification_id:
+        description: 'Cancelled notification ID required for requeue'
+        required: false
+        type: string
+      requeue_note:
+        description: 'Reason for manual requeue'
+        required: false
+        type: string
   schedule:
     - cron: '41 12 * * *'
       timezone: 'Europe/Dublin'
@@ -84,6 +98,7 @@ jobs:
           mkdir -p backups/database
 
       - id: prepare
+        if: ${{ github.event_name == 'schedule' || inputs.operation != 'requeue' }}
         name: Discover deaths and prepare durable notifications without Telegram
         env:
           REQUESTED_TITLE: ${{ github.event_name == 'workflow_dispatch' && inputs.title || '' }}
@@ -120,6 +135,7 @@ jobs:
           PY
 
       - id: pending_checkpoint
+        if: ${{ github.event_name == 'schedule' || inputs.operation != 'requeue' }}
         name: Commit and push prepared database checkpoint
         run: |
           set -euo pipefail
@@ -146,7 +162,7 @@ jobs:
           echo "checkpointed=true" >> "${GITHUB_OUTPUT}"
 
       - name: Require a durable pending checkpoint before any notification dispatch
-        if: ${{ steps.prepare.outputs.notification_count != '0' && steps.pending_checkpoint.outputs.checkpointed != 'true' }}
+        if: ${{ (github.event_name == 'schedule' || inputs.operation != 'requeue') && steps.prepare.outputs.notification_count != '0' && steps.pending_checkpoint.outputs.checkpointed != 'true' }}
         run: |
           echo "::error::Recent-death notifications were prepared without a pushed pending checkpoint. Dispatch is forbidden."
           exit 1
@@ -159,8 +175,69 @@ jobs:
         if: ${{ steps.prepare.outputs.notification_count == '0' && steps.pending_checkpoint.outputs.database_changed == 'true' }}
         run: echo "Death facts changed and were checkpointed, but no actionable notification was prepared; no Telegram dispatch was run."
 
+      - id: requeue
+        name: Requeue cancelled recent-death notification without Telegram
+        if: ${{ github.event_name == 'workflow_dispatch' && inputs.operation == 'requeue' }}
+        run: |
+          set -euo pipefail
+          test -n "${{ inputs.source_notification_id }}"
+          test -n "${{ inputs.requeue_note }}"
+          result_path="${RUNNER_TEMP}/recent-death-requeue.json"
+          wiki-philosopher-requeue-recent-death --data-folder private-data --notification-id "${{ inputs.source_notification_id }}" --note "${{ inputs.requeue_note }}" > "${result_path}"
+          RESULT_PATH="${result_path}" SOURCE_ID="${{ inputs.source_notification_id }}" python - <<'PY' >> "${GITHUB_OUTPUT}"
+          import json, os
+          result=json.load(open(os.environ["RESULT_PATH"], encoding="utf-8"))
+          if result.get("ok") is not True or result.get("operation") != "requeue": raise SystemExit("Requeue failed.")
+          if result.get("starting_state") != "cancelled" or result.get("ending_state") != "pending": raise SystemExit("Invalid requeue transition.")
+          if result.get("telegram_called") is not False or result.get("persistence_succeeded") is not True: raise SystemExit("Unsafe requeue result.")
+          new_id=result.get("notification_id")
+          if not isinstance(new_id,str) or not new_id or new_id == os.environ["SOURCE_ID"]: raise SystemExit("Invalid new notification ID.")
+          print("new_notification_id={}".format(new_id))
+          print("result_path={}".format(os.environ["RESULT_PATH"]))
+          PY
+
+      - id: requeue_pending_checkpoint
+        name: Commit and push requeued pending notification checkpoint
+        if: ${{ steps.requeue.outcome == 'success' }}
+        run: |
+          set -euo pipefail
+          cp -- private-data/database.jsonl data/database.jsonl
+          git -C private-data add -- database.jsonl
+          staged_files="$(git -C private-data diff --cached --name-only)"
+          [[ "${staged_files}" == "database.jsonl" ]]
+          git -C private-data diff --cached --quiet && { echo "::error::Requeue did not change database.jsonl."; exit 1; }
+          git -C private-data commit -m "Checkpoint requeued recent-death notification ${{ steps.requeue.outputs.new_notification_id }}"
+          git -C private-data push origin HEAD
+          echo "checkpointed=true" >> "${GITHUB_OUTPUT}"
+
+      - id: requeue_dispatch
+        name: Dispatch requeued recent-death notification exactly once
+        if: ${{ steps.requeue_pending_checkpoint.outputs.checkpointed == 'true' }}
+        env:
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          RECENT_DEATH_TELEGRAM_CHAT_ID: ${{ secrets.RECENT_DEATH_TELEGRAM_CHAT_ID }}
+        run: |
+          set -euo pipefail
+          result_path="${RUNNER_TEMP}/recent-death-requeue-dispatch.json"
+          set +e
+          wiki-philosopher-dispatch-recent-death --data-folder private-data --notification-id "${{ steps.requeue.outputs.new_notification_id }}" --confirm-pending-dispatch --result-json "${result_path}"
+          status=$?
+          set -e
+          RESULT_PATH="${result_path}" NEW_ID="${{ steps.requeue.outputs.new_notification_id }}" python - <<'PY'
+          import json, os
+          r=json.load(open(os.environ["RESULT_PATH"], encoding="utf-8"))
+          if r.get("operation") != "recent-death-dispatch" or r.get("notification_id") != os.environ["NEW_ID"]: raise SystemExit("Unexpected dispatch result.")
+          if r.get("persistence_succeeded") is not True or r.get("ending_state") not in ("sent","failed","unknown"): raise SystemExit("Terminal state was not persisted; manual reconciliation required.")
+          PY
+          cp -- private-data/database.jsonl data/database.jsonl
+          git -C private-data add -- database.jsonl
+          git -C private-data diff --cached --quiet && { echo "::error::Terminal state did not change database.jsonl."; exit 1; }
+          git -C private-data commit -m "Checkpoint terminal recent-death notification ${{ steps.requeue.outputs.new_notification_id }}"
+          if ! git -C private-data push origin HEAD; then echo "::error::Terminal checkpoint push failed. Do not rerun dispatch; manual reconciliation is required."; exit 1; fi
+          if [[ "${status}" != 0 ]]; then echo "::error::Terminal outcome was not sent. Do not retry; reconcile manually."; exit "${status}"; fi
+
       - name: Dispatch only notifications prepared by this workflow run
-        if: ${{ steps.prepare.outputs.notification_count != '0' && steps.pending_checkpoint.outputs.checkpointed == 'true' }}
+        if: ${{ (github.event_name == 'schedule' || inputs.operation != 'requeue') && steps.prepare.outputs.notification_count != '0' && steps.pending_checkpoint.outputs.checkpointed == 'true' }}
         env:
           TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
           RECENT_DEATH_TELEGRAM_CHAT_ID: ${{ secrets.RECENT_DEATH_TELEGRAM_CHAT_ID }}

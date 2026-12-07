@@ -58,7 +58,7 @@ def test_private_checkout_and_checkpoints_are_database_only_and_ordered():
     assert "repository: ${{ vars.DATA_REPOSITORY }}" in text
     assert "token: ${{ secrets.DATA_REPO_TOKEN }}" in text
     assert "path: private-data" in text
-    assert text.count("git -C private-data add -- database.jsonl") == 2
+    assert text.count("git -C private-data add -- database.jsonl") == 4
     assert "git add ." not in text
     assert text.index("Commit and push prepared database checkpoint") < text.index("Dispatch only notifications prepared by this workflow run")
     assert "Require a durable pending checkpoint before any notification dispatch" in text
@@ -92,3 +92,24 @@ def test_telegram_secrets_are_scoped_to_dispatch_only():
     assert "TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}" in text
     assert "RECENT_DEATH_TELEGRAM_CHAT_ID: ${{ secrets.RECENT_DEATH_TELEGRAM_CHAT_ID }}" in text
     assert "ghp_" not in text
+
+def test_manual_requeue_mode_isolated_and_checkpoints_before_new_id_dispatch():
+    text = workflow_text()
+    assert "operation:" in text and "options: [discover, requeue]" in text
+    assert "source_notification_id:" in text and "requeue_note:" in text
+    requeue = text[text.index("id: requeue"):text.index("name: Dispatch only")]
+    assert "wiki-philosopher-requeue-recent-death" in requeue
+    assert 'starting_state") != "cancelled"' in requeue
+    assert 'telegram_called") is not False' in requeue
+    assert "new_notification_id" in requeue
+    assert requeue.index("requeue_pending_checkpoint") < requeue.index("requeue_dispatch")
+    assert "RECENT_DEATH_TELEGRAM_CHAT_ID" in requeue
+    assert "source_notification_id" in requeue
+    assert 'notification-id \"${{ inputs.source_notification_id }}\"' in requeue
+    assert "continue-on-error: true" not in requeue
+
+def test_scheduled_runs_cannot_enter_requeue_branch():
+    text = workflow_text()
+    branch = text[text.index("id: requeue"):text.index("name: Dispatch only")]
+    assert "github.event_name == 'workflow_dispatch' && inputs.operation == 'requeue'" in branch
+    assert "inputs.operation == 'requeue'" in text
