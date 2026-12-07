@@ -119,11 +119,46 @@ def format_life_dates_coarse_candidate(record):
         decision = result[side]
         decision.update(source="structured_range_candidate", selected_year=None,
                         formatted_year=label, approximate=True, displayable=True,
-                        suppression_reason=None, structured_category="bounded_range")
+                        suppression_reason=None, structured_category="bounded_range",
+                        bounded_start=start, bounded_end=end)
     birth, death = result["birth"], result["death"]
     if birth["displayable"] and death["displayable"]:
         if birth["formatted_year"] == death["formatted_year"]:
             text = "({})".format(birth["formatted_year"])
+        else:
+            text = "({}–{})".format(birth["formatted_year"], death["formatted_year"])
+    elif birth["displayable"]:
+        text = "(born {})".format(birth["formatted_year"])
+    elif death["displayable"]:
+        text = "(died {})".format(death["formatted_year"])
+    else:
+        text = ""
+    result["text"] = text
+    return result
+
+
+def format_life_dates_coarse_disambiguated(record):
+    """Audit-only 9B.1b formatting for bounded ranges.
+
+    Range-valued sides are always labelled explicitly. Identical or strongly
+    overlapping birth/death ranges are suppressed because they do not establish
+    a lifespan interval.
+    """
+    result = format_life_dates_coarse_candidate(record)
+    birth, death = result["birth"], result["death"]
+    range_sources = {"structured_range_candidate"}
+    if birth.get("source") in range_sources and death.get("source") in range_sources:
+        left = (birth.get("bounded_start"), birth.get("bounded_end"))
+        right = (death.get("bounded_start"), death.get("bounded_end"))
+        overlap = max(left[0], right[0]) <= min(left[1], right[1])
+        if left == right or overlap:
+            for side in (birth, death):
+                side.update(source="suppressed", displayable=False,
+                            suppression_reason="overlapping_bounded_ranges")
+    birth, death = result["birth"], result["death"]
+    if birth["displayable"] and death["displayable"]:
+        if birth.get("source") in range_sources or death.get("source") in range_sources:
+            text = "(born {}; died {})".format(birth["formatted_year"], death["formatted_year"])
         else:
             text = "({}–{})".format(birth["formatted_year"], death["formatted_year"])
     elif birth["displayable"]:
