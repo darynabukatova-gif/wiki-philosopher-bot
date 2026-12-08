@@ -364,6 +364,16 @@ The installed console commands are:
   --json /tmp/phase10a3-reviewed-correction-proposal.json` previews only the three
   operator-reviewed birth years, with before/after headings, summary checks and
   readiness. The report must be outside the data folder; there is no apply mode.
+- Phase 10A.4 is a separate, fixed-scope operation:
+  `wiki-philosopher-apply-reviewed-birth-years --apply --data-folder ../wiki-philosopher-bot-data
+  --expected-sha REVIEWED_SHA --json /tmp/phase10a4-correction.json`.
+  First fetch `origin` in the private repository. The command refuses a behind or
+  dirty worktree (untracked `reports/` is allowed), rechecks both targets'
+  readiness and posting state, creates one preserved verified backup under
+  `backups/database/`, and atomically changes only Alan Montefiore's and Michael
+  Tye's approved birth years. André Malet remains excluded. It neither commits nor
+  pushes; review the private diff manually. Rerunning after success fails old-value
+  checks without another backup.
 
 Where supported, run `--dry-run` first and use `--apply` only after reviewing
 the result. Dangerous maintenance applies create one verified pre-apply
