@@ -42,6 +42,7 @@ wiki-philosopher-audit-life-date-presentation = "wiki_philosopher_bot.cli.audit_
 wiki-philosopher-data-quality-report = "wiki_philosopher_bot.cli.data_quality_report:main"
 wiki-philosopher-triage-data-quality = "wiki_philosopher_bot.cli.triage_data_quality:main"
 wiki-philosopher-targeted-data-quality = "wiki_philosopher_bot.cli.targeted_data_quality_verification:main"
+wiki-philosopher-verify-life-dates = "wiki_philosopher_bot.cli.verify_life_dates:main"
 wiki-philosopher-propose-reviewed-birth-years = "wiki_philosopher_bot.cli.reviewed_birth_year_proposal:main"
 wiki-philosopher-apply-reviewed-birth-years = "wiki_philosopher_bot.cli.apply_reviewed_birth_years:main"
 wiki-philosopher-apply-andre-malet-birth-year = "wiki_philosopher_bot.cli.apply_andre_malet_birth_year:main"
