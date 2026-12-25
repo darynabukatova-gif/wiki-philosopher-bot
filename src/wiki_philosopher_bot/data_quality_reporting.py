@@ -22,6 +22,7 @@ from wiki_philosopher_bot.presentation import has_definite_summary_life_date_con
 from wiki_philosopher_bot.utils import (
     has_current_usable_quotes,
     has_usable_posting_summary,
+    has_unresolved_summary_life_date_conflict,
     is_posting_candidate,
     is_semantically_postable_philosopher,
     is_rejected_record,
@@ -384,6 +385,8 @@ def build_data_quality_report(database, canonical_database_sha256=None, generate
             unposted_not_postable_titles.add(entry.get("title"))
             if not has_usable_posting_summary(entry):
                 not_postable_reasons["missing_usable_summary"] += 1
+            if has_unresolved_summary_life_date_conflict(entry):
+                not_postable_reasons["summary_life_date_conflict"] += 1
             if latest_posting_attempt(entry) and latest_posting_attempt(entry).get("state") in UNRESOLVED_POSTING_ATTEMPT_STATES:
                 not_postable_reasons["unresolved_normal_post_attempt"] += 1
     unposted_not_postable_count = len(unposted_not_postable_titles)

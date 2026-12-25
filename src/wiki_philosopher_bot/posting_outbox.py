@@ -32,6 +32,7 @@ from wiki_philosopher_bot.telegram_bot import (
 from wiki_philosopher_bot.utils import (
     get_random_philosopher,
     has_usable_posting_summary,
+    has_unresolved_summary_life_date_conflict,
     is_posting_candidate,
     is_semantically_postable_philosopher,
 )
@@ -163,6 +164,9 @@ def prepare_posting_attempt(
             elif not has_usable_posting_summary(philosopher):
                 error_kind = "no_usable_summary"
                 error_summary = "The requested title has no usable Wikipedia summary for preparation."
+            elif has_unresolved_summary_life_date_conflict(philosopher):
+                error_kind = "summary_life_date_conflict"
+                error_summary = "The Wikipedia summary's explicit life years conflict with canonical life years."
             else:
                 error_kind = "title_not_postable"
                 error_summary = "The requested title does not satisfy current posting requirements."

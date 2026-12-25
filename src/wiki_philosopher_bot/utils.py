@@ -251,7 +251,18 @@ def is_posting_candidate(entry):
         and has_usable_posting_summary(entry)
         and isinstance(entry.get("posting"), dict)
         and entry["posting"].get("has_been_posted") is False
+        and not has_unresolved_summary_life_date_conflict(entry)
     )
+
+
+def has_unresolved_summary_life_date_conflict(entry):
+    """Block only the explicit, confident lifespan conflict already audited.
+
+    Import lazily because presentation uses the general utilities module.
+    This never parses arbitrary summary prose or modifies a record.
+    """
+    from wiki_philosopher_bot.presentation import has_definite_summary_life_date_conflict
+    return has_definite_summary_life_date_conflict(entry)
 
 def get_random_philosopher(
     database,

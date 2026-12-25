@@ -65,14 +65,14 @@ def test_summary_first_candidate_requires_usable_summary_not_quotes():
     assert is_posting_candidate(value) is True
 
 
-def test_summary_date_conflict_does_not_change_candidate_eligibility():
+def test_explicit_summary_date_conflict_blocks_new_candidate():
     value = make_empty_database_entry("Catherine Descartes")
     value["evaluation"]["status"] = "accepted"
     value["summary"]["text"] = "Catherine Descartes (1637–1706) was a philosopher."
     value["wikidata"]["birth_year"] = 1637
     value["wikidata"]["death_year"] = 1715
 
-    assert is_posting_candidate(value) is True
+    assert is_posting_candidate(value) is False
 
 
 @pytest.mark.parametrize("summary", (None, "   ", "No summary available."))
