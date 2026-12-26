@@ -246,4 +246,3 @@ def build_review(database, observations=None, generated_at=None, canonical_datab
             "Proposals are in-memory audit results only and do not alter Telegram presentation.",
         ],
     }
-
