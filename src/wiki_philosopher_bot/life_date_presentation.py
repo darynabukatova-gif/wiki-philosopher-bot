@@ -2,7 +2,8 @@
 
 from wiki_philosopher_bot.presentation import format_life_year
 from wiki_philosopher_bot.wikipedia_api import classify_wikidata_life_date
-from wiki_philosopher_bot.reviewed_life_dates import KEY
+from wiki_philosopher_bot.reviewed_life_dates import DISPLAY_KEY, KEY, validate_display_overrides
+from wiki_philosopher_bot.life_date_review_notes import REVIEWED_DISPLAY_OVERRIDES
 
 
 _POINT = {"day", "month", "year"}
@@ -25,6 +26,16 @@ def _side(record, side):
               "selected_year": None, "formatted_year": None,
               "approximate": False, "displayable": False,
               "suppression_reason": None}
+    # Display-only reviewed decisions are independent of scalar date reviews.
+    # Invalid or wrong-QID metadata is ignored here; schema validation rejects
+    # it when a record is persisted, and ignoring it cannot invent a date.
+    overrides = wikidata.get(DISPLAY_KEY)
+    if isinstance(overrides, dict) and not validate_display_overrides(wikidata):
+        decision = overrides.get(side)
+        if isinstance(decision, dict) and decision.get("action") == "suppress":
+            result["suppression_reason"] = "reviewed_display_suppression"
+            result["source"] = "reviewed_display_override"
+            return result
     reviews = wikidata.get(KEY, {})
     if side + "_year" in reviews or side + "_date" in reviews and wikidata.get(side + "_date"):
         year = (legacy if side + "_year" in reviews else int(wikidata[side + "_date"][:4]))
@@ -93,6 +104,23 @@ def format_life_dates(record):
     else:
         text = ""
     return {"text": text, "birth": birth, "death": death}
+
+
+def format_life_dates_for_production(record):
+    """Format a new normal-post record with reviewed display safeguards.
+
+    The override is an in-memory, QID-bound presentation decision.  It does not
+    alter the canonical record and is never used when dispatching a frozen
+    posting attempt.
+    """
+    candidate = record
+    wikidata = record.get("wikidata", {}) if isinstance(record, dict) else {}
+    qid = wikidata.get("qid")
+    if qid in REVIEWED_DISPLAY_OVERRIDES and DISPLAY_KEY not in wikidata:
+        candidate = dict(record)
+        candidate["wikidata"] = dict(wikidata)
+        candidate["wikidata"][DISPLAY_KEY] = REVIEWED_DISPLAY_OVERRIDES[qid]
+    return format_life_dates_coarse_disambiguated(candidate)
 
 
 def _format_bound(year, suffix=""):

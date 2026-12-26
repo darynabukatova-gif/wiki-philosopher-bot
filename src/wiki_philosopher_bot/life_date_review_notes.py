@@ -81,3 +81,20 @@ CANONICAL_PREVIEWS = {
     "Q2372894": {"death_year": (1715, 1706), "death_date": ("1715-06-09", None)},
 }
 DISPLAY_PREVIEWS = {"Q5521657": ("birth", "death"), "Q8008045": ("birth",)}
+
+# Phase 10A.8d reviewed display-only decisions.  These are applied only to new
+# local presentation, never persisted as canonical date values or retroactively
+# regenerated into frozen posting attempts.
+REVIEWED_DISPLAY_OVERRIDES = {
+    qid: {
+        side: {
+            "action": "suppress",
+            "qid": qid,
+            "reason": REVIEWS[qid][1],
+            "source_urls": [item[1] for item in REVIEWS[qid][2]],
+            "reviewed_at": "2026-12-26T00:00:00Z",
+        }
+        for side in sides
+    }
+    for qid, sides in DISPLAY_PREVIEWS.items()
+}

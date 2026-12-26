@@ -891,8 +891,11 @@ def validate_database_entry(entry: dict) -> List[str]:
 
         # Life-time evidence was added after the original canonical schema.
         # Omitted fields remain equivalent to null for historical records.
-        from wiki_philosopher_bot.reviewed_life_dates import FIELDS, KEY, validate_reviews
+        from wiki_philosopher_bot.reviewed_life_dates import (
+            FIELDS, KEY, validate_display_overrides, validate_reviews,
+        )
         errors.extend(validate_reviews(wikidata))
+        errors.extend(validate_display_overrides(wikidata))
         time_fields = [("birth_time", "P569", wikidata.get("birth_time")),
                        ("death_time", "P570", wikidata.get("death_time"))]
         reviews = wikidata.get(KEY)

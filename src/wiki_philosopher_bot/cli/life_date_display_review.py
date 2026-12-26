@@ -29,7 +29,8 @@ def main(argv=None):
         observations = json.loads(args.observations.read_text(encoding="utf-8"))
     else:
         observations = collect_wikimedia(targets)
-    report = build_review(database, observations, datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), before)
+    report = build_review(database, observations, datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"), before, narrow=True)
+    report["operation"] = "phase_10a8d_life_date_display_review"
     after = database_file_sha256(DATABASE_FILE, str(folder))
     if before != after:
         raise RuntimeError("canonical database changed during read-only review")

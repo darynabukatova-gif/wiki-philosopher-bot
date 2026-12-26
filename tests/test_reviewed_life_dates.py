@@ -51,6 +51,36 @@ def test_schema_and_reconstruction():
     assert validate_database_entry(entry)
 
 
+def test_display_override_is_optional_and_validated_separately():
+    entry = make_empty_database_entry(TITLE)
+    entry["evaluation"]["status"] = "accepted"
+    entry["wikidata"].update(status="available", qid="Q123", birth_year=205, death_year=212)
+    entry["wikidata"]["reviewed_life_date_display"] = {
+        "birth": {"action": "suppress", "qid": "Q123", "reason": "activity period",
+                   "source_urls": ["https://example.org/review"],
+                   "reviewed_at": "2026-12-26T00:00:00Z"},
+        "death": {"action": "suppress", "qid": "Q123", "reason": "activity period",
+                   "source_urls": ["https://example.org/review"],
+                   "reviewed_at": "2026-12-26T00:00:00Z"},
+    }
+    assert not validate_database_entry(entry)
+    del entry["wikidata"]["reviewed_life_date_display"]["death"]
+    assert not validate_database_entry(entry)
+
+
+def test_display_override_survives_reconstruction_without_scalar_reviews():
+    entry = make_empty_database_entry(TITLE)
+    entry["wikidata"].update(qid="Q123", birth_year=205)
+    entry["wikidata"]["reviewed_life_date_display"] = {
+        "birth": {"action": "suppress", "qid": "Q123", "reason": "activity period",
+                   "source_urls": ["https://example.org/review"],
+                   "reviewed_at": "2026-12-26T00:00:00Z"}
+    }
+    candidate = {"qid": "Q123", "birth_year": 205, "birth_time": None}
+    preserved = preserve_reviews(entry["wikidata"], candidate)
+    assert preserved["reviewed_life_date_display"] == entry["wikidata"]["reviewed_life_date_display"]
+
+
 @pytest.mark.parametrize("module,runner", [
     (refresh_wikidata_dates, refresh_wikidata_dates.run_apply),
     (refresh_wikidata_dates, lambda db, titles, folder: refresh_wikidata_dates.run_exact_date_enrichment(

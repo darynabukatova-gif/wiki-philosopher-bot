@@ -8,9 +8,10 @@ from copy import deepcopy
 import re
 
 from wiki_philosopher_bot.data_quality_targeted_verification import _finding_categories
-from wiki_philosopher_bot.life_date_presentation import format_life_dates_coarse_disambiguated
+from wiki_philosopher_bot.life_date_presentation import format_life_dates_coarse_disambiguated, format_life_dates_for_production
 from wiki_philosopher_bot.life_date_verification import collect_wikimedia, scan_dataset
 from wiki_philosopher_bot.life_date_review_notes import DISPLAY_PREVIEWS, REVIEWS
+from wiki_philosopher_bot.reviewed_life_dates import DISPLAY_KEY
 from wiki_philosopher_bot.utils import is_posting_candidate, is_semantically_postable_philosopher
 from wiki_philosopher_bot.wikipedia_api import classify_wikidata_life_date
 
@@ -95,7 +96,7 @@ def _summary_conflict(entry):
     return (type(wd.get("birth_year")) is int and wd.get("birth_year") != start) or (type(wd.get("death_year")) is int and wd.get("death_year") != end)
 
 
-def _candidate(entry):
+def _candidate(entry, *, narrow=False):
     current = format_life_dates_coarse_disambiguated(entry)["text"]
     flags = []
     proposed = current
@@ -105,16 +106,25 @@ def _candidate(entry):
     # These are reviewed audit decisions from Phase 10A.7, not production
     # exceptions.  Reuse the same pure formatter on an in-memory masked copy.
     if qid in DISPLAY_PREVIEWS:
-        masked = deepcopy(entry)
-        for side in DISPLAY_PREVIEWS[qid]:
-            masked["wikidata"][side + "_year"] = None
-            masked["wikidata"][side + "_time"] = None
-        proposed = format_life_dates_coarse_disambiguated(masked)["text"]
+        preview = deepcopy(entry)
+        sources = [item[1] for item in REVIEWS.get(qid, (None, "", []))[2]]
+        preview["wikidata"][DISPLAY_KEY] = {
+            side: {"action": "suppress", "qid": qid,
+                   "reason": "Phase 10A.8d reviewed display safeguard: " + REVIEWS[qid][1],
+                   "source_urls": sources,
+                   "reviewed_at": "2026-12-26T00:00:00Z"}
+            for side in DISPLAY_PREVIEWS[qid]
+        }
+        proposed = format_life_dates_coarse_disambiguated(preview)["text"]
         flags.append("reviewed_display_suppression")
         decision = "REVIEWED_SOURCE_SAFETY_PREVIEW"
         reason = REVIEWS.get(qid, (None, "No review note", []))[1]
         return {"current": current, "proposed": proposed, "changed": current != proposed,
                 "decision": decision, "reason": reason, "flags": flags}
+    if narrow:
+        return {"current": current, "proposed": current, "changed": False,
+                "decision": "NO_CHANGE", "reason": "No explicit Phase 10A.8d override applies.",
+                "flags": flags}
     if _activity_match(entry):
         flags.append("activity_period_matches_lifespan")
         proposed = ""
@@ -166,22 +176,24 @@ def _observation_summary(observed):
     }
 
 
-def _target_row(entry, observed=None):
+def _target_row(entry, observed=None, *, narrow=False):
     wd = entry.get("wikidata") or {}
     posting = entry.get("posting") or {}
     attempts = posting.get("attempts") or posting.get("posting_attempts") or []
     if not isinstance(attempts, list):
         attempts = []
-    current = _candidate(entry)
+    current = _candidate(entry, narrow=narrow)
     row = {
         "title": entry.get("title"),
         "qid": wd.get("qid"),
         "legacy": {key: wd.get(key) for key in ("birth_year", "death_year", "birth_date", "death_date")},
         "reviewed_life_dates": deepcopy(wd.get("reviewed_life_dates")),
+        "reviewed_life_date_display": deepcopy(wd.get(DISPLAY_KEY)),
         "structured_evidence": {side: _evidence(wd.get(side + "_time")) for side in ("birth", "death")},
         "summary": _summary(entry),
         "current_suffix": current["current"],
         "proposed_suffix": current["proposed"],
+        "implemented_production_suffix": format_life_dates_for_production(entry)["text"],
         "decision": current["decision"],
         "decision_reason": current["reason"],
         "reviewed_source_urls": [item[1] for item in REVIEWS.get(wd.get("qid"), (None, "", []))[2]],
@@ -196,7 +208,7 @@ def _target_row(entry, observed=None):
     return row
 
 
-def build_review(database, observations=None, generated_at=None, canonical_database_sha256=None):
+def build_review(database, observations=None, generated_at=None, canonical_database_sha256=None, *, narrow=False):
     accepted = sorted((entry for entry in database.values() if is_semantically_postable_philosopher(entry)), key=lambda item: item.get("title", ""))
     by_qid = {entry.get("wikidata", {}).get("qid"): entry for entry in accepted}
     target_rows = []
@@ -206,8 +218,8 @@ def build_review(database, observations=None, generated_at=None, canonical_datab
         if entry is None:
             missing.append({"title": title, "qid": qid})
         else:
-            target_rows.append(_target_row(entry, (observations or {}).get(qid)))
-    all_rows = [_candidate(entry) for entry in accepted]
+            target_rows.append(_target_row(entry, (observations or {}).get(qid), narrow=narrow))
+    all_rows = [_candidate(entry, narrow=narrow) for entry in accepted]
     affected = []
     for entry, candidate in zip(accepted, all_rows):
         if candidate["changed"] or candidate["flags"]:

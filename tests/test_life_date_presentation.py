@@ -1,4 +1,8 @@
-from wiki_philosopher_bot.life_date_presentation import format_life_dates, format_life_dates_coarse_candidate, format_life_dates_coarse_disambiguated
+from wiki_philosopher_bot.life_date_presentation import (format_life_dates,
+    format_life_dates_coarse_candidate, format_life_dates_coarse_disambiguated,
+    format_life_dates_for_production)
+from wiki_philosopher_bot.database_schema import validate_database_entry
+from wiki_philosopher_bot.reviewed_life_dates import validate_display_overrides
 
 
 def record(birth=None, death=None, birth_time=None, death_time=None):
@@ -75,3 +79,39 @@ def test_disambiguated_formatter_keeps_nonoverlapping_ranges_explicit():
     death = evidence(-347, "decade", qualifiers={"P1319": {"year": -348}, "P1326": {"year": -347}})
     result = format_life_dates_coarse_disambiguated(record(-427, -347, birth, death))
     assert result["text"] == "(born c. 428–427 BCE; died c. 348–347 BCE)"
+
+
+def test_reviewed_display_override_suppresses_only_bound_qid_side():
+    value = record(205, 212, evidence(205), evidence(212))
+    value["wikidata"]["qid"] = "Q5521657"
+    value["wikidata"]["reviewed_life_date_display"] = {
+        side: {"action": "suppress", "qid": "Q5521657", "reason": "activity period",
+               "source_urls": ["https://example.org/review"],
+               "reviewed_at": "2026-12-26T00:00:00Z"}
+        for side in ("birth", "death")
+    }
+    assert format_life_dates_coarse_disambiguated(value)["text"] == ""
+
+
+def test_reviewed_display_override_wrong_qid_is_ignored_and_schema_rejects():
+    value = record(1765, 1743, evidence(1765), None)
+    value["wikidata"]["qid"] = "Q8008045"
+    value["wikidata"]["reviewed_life_date_display"] = {
+        "birth": {"action": "suppress", "qid": "Q999", "reason": "wrong",
+                   "source_urls": ["https://example.org/review"],
+                   "reviewed_at": "2026-12-26T00:00:00Z"}
+    }
+    assert format_life_dates_coarse_disambiguated(value)["text"] == "(born 1765)"
+    assert any("QID" in error for error in validate_display_overrides(value["wikidata"]))
+
+
+def test_production_formatter_applies_only_the_two_reviewed_qid_overrides():
+    gao = record(205, 212, evidence(205), evidence(212))
+    gao["wikidata"]["qid"] = "Q5521657"
+    william = record(1765, 1743, evidence(1765), None)
+    william["wikidata"]["qid"] = "Q8008045"
+    unrelated = record(1913, 1960, evidence(1913), evidence(1960))
+    unrelated["wikidata"]["qid"] = "Q999"
+    assert format_life_dates_for_production(gao)["text"] == ""
+    assert format_life_dates_for_production(william)["text"] == "(died 1743)"
+    assert format_life_dates_for_production(unrelated)["text"] == "(1913–1960)"

@@ -6,6 +6,7 @@ from urllib.parse import urlsplit
 
 
 KEY = "reviewed_life_dates"
+DISPLAY_KEY = "reviewed_life_date_display"
 FIELDS = tuple(side + suffix for side in ("birth", "death") for suffix in ("_year", "_date"))
 
 
@@ -79,14 +80,62 @@ def validate_reviews(wd):
     return errors
 
 
+def validate_display_overrides(wd):
+    """Validate optional, display-only reviewed decisions.
+
+    This is deliberately separate from scalar date corrections: a suppression
+    never changes canonical years/dates or retained Wikidata evidence.
+    """
+    if DISPLAY_KEY not in wd:
+        return []
+    overrides = wd[DISPLAY_KEY]
+    if not isinstance(overrides, dict) or not overrides:
+        return ["wikidata.{} must be a nonempty side mapping".format(DISPLAY_KEY)]
+    errors = []
+    qid = wd.get("qid")
+    for side, decision in overrides.items():
+        label = "wikidata.{}.{}".format(DISPLAY_KEY, side)
+        if side not in ("birth", "death") or not isinstance(decision, dict):
+            errors.append(label + ": invalid side or decision")
+            continue
+        required = {"action", "qid", "reason", "source_urls", "reviewed_at"}
+        if set(decision) != required:
+            errors.append(label + ": invalid decision keys")
+            continue
+        if decision["action"] != "suppress":
+            errors.append(label + ": action must be suppress")
+        if decision["qid"] != qid or not isinstance(qid, str) or not qid.startswith("Q") or not qid[1:].isdigit():
+            errors.append(label + ": QID does not match canonical identity")
+        if not isinstance(decision["reason"], str) or not decision["reason"].strip():
+            errors.append(label + ": reason is required")
+        urls = decision["source_urls"]
+        if (not isinstance(urls, list) or not urls or
+                not all(isinstance(url, str) and url.startswith(("http://", "https://")) and
+                        not any(char.isspace() for char in url) for url in urls)):
+            errors.append(label + ": source URLs must be HTTP(S) links")
+        try:
+            stamp = datetime.fromisoformat(decision["reviewed_at"].replace("Z", "+00:00"))
+            if stamp.utcoffset() is None:
+                raise ValueError
+        except (ValueError, TypeError, AttributeError, OverflowError):
+            errors.append(label + ": reviewed_at must include a timezone")
+    return errors
+
+
 def preserve_reviews(old, candidate):
     """Keep immutable decisions and apply them before validation/persistence."""
     reviews = old.get(KEY)
     if not reviews:
+        if DISPLAY_KEY in old:
+            if candidate.get("qid") != old.get("qid"):
+                raise ValueError("Cannot transfer reviewed life-date display decisions to a different Wikidata identity")
+            candidate[DISPLAY_KEY] = deepcopy(old[DISPLAY_KEY])
         return candidate
     if candidate.get("qid") != old.get("qid"):
         raise ValueError("Cannot transfer reviewed life dates to a different Wikidata identity")
     candidate[KEY] = deepcopy(reviews)
+    if DISPLAY_KEY in old:
+        candidate[DISPLAY_KEY] = deepcopy(old[DISPLAY_KEY])
     for field in ("birth_time", "death_time"):
         if candidate.get(field) is None and old.get(field) is not None:
             candidate[field] = deepcopy(old[field])

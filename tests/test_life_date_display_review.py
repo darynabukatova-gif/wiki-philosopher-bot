@@ -37,3 +37,15 @@ def test_display_review_is_deterministic_for_record_order():
     a = build_review({first["title"]: first, second["title"]: second}, observations={}, generated_at="fixed")
     b = build_review({second["title"]: second, first["title"]: first}, observations={}, generated_at="fixed")
     assert a == b
+
+
+def test_phase_10a8d_exact_two_qid_scope():
+    gao = entry("Gao You", "Q5521657", 205, 212, "Gao You was active from 205–212.")
+    william = entry("William Dudgeon (philosopher)", "Q8008045", 1765, 1743, "William Dudgeon (1705/6–1743) was a philosopher.")
+    other = entry("Other", "Q999", 1913, 1960, "Other was a philosopher.")
+    report = build_review({x["title"]: x for x in (gao, william, other)}, observations={}, generated_at="fixed", narrow=True)
+    rows = {row["qid"]: row for row in report["targets"]}
+    assert rows["Q5521657"]["proposed_suffix"] == ""
+    assert rows["Q8008045"]["proposed_suffix"] == "(died 1743)"
+    assert report["aggregate"]["changed"] == 2
+    assert {row["qid"] for row in report["additional_affected_records"]} == {"Q5521657", "Q8008045"}
