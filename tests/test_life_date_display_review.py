@@ -49,3 +49,12 @@ def test_phase_10a8d_exact_two_qid_scope():
     assert rows["Q8008045"]["proposed_suffix"] == "(died 1743)"
     assert report["aggregate"]["changed"] == 2
     assert {row["qid"] for row in report["additional_affected_records"]} == {"Q5521657", "Q8008045"}
+
+
+def test_diodorus_and_python_have_narrow_reviewed_suppression():
+    diodorus = entry("Diodorus of Tyre", "Q905827", -150, -200, "Diodorus was active in Athens.")
+    python = entry("Python of Aenus", "Q7263937", -350, -400, "Python flourished in the fourth century BC.")
+    assert _candidate(diodorus)["proposed"] == ""
+    assert _candidate(python)["proposed"] == ""
+    unrelated = entry("Unrelated", "Q999", 1913, 1960, "Unrelated was a philosopher.")
+    assert _candidate(unrelated)["proposed"] == "(1913–1960)"

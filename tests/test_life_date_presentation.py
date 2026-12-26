@@ -115,3 +115,15 @@ def test_production_formatter_applies_only_the_two_reviewed_qid_overrides():
     assert format_life_dates_for_production(gao)["text"] == ""
     assert format_life_dates_for_production(william)["text"] == "(died 1743)"
     assert format_life_dates_for_production(unrelated)["text"] == "(1913–1960)"
+
+
+def test_production_formatter_suppresses_diodorus_and_python_only():
+    diodorus = record(-150, -200, evidence(-150, "century"), evidence(-200, "century"))
+    diodorus["wikidata"]["qid"] = "Q905827"
+    python = record(-350, -400, evidence(-350, "century"), evidence(-400, "century"))
+    python["wikidata"]["qid"] = "Q7263937"
+    unrelated = record(1913, 1960, evidence(1913), evidence(1960))
+    unrelated["wikidata"]["qid"] = "Q999"
+    assert format_life_dates_for_production(diodorus)["text"] == ""
+    assert format_life_dates_for_production(python)["text"] == ""
+    assert format_life_dates_for_production(unrelated)["text"] == "(1913–1960)"

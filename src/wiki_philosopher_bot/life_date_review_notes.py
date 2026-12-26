@@ -55,6 +55,23 @@ REVIEWS = {
             ("Indiana University Libraries", "https://iucat.iu.edu/iub/5155911", "Catalogues the commentator Gao You as active 205–212."),
         ],
     ),
+    "Q905827": (
+        "POSSIBLE_ACTIVITY_DATE_MISINTERPRETATION",
+        "Both retained claims are century-precision BCE anchors, while checked sources describe Diodorus of Tyre as a 2nd-century BCE philosopher active around 118–110 BCE rather than providing a birth/death lifespan. Suppress both sides pending source review.",
+        [
+            ("English Wikipedia", "https://en.wikipedia.org/wiki/Diodorus_of_Tyre", "Describes a 2nd-century BCE Peripatetic philosopher active around 118–110 BCE."),
+            ("Attalus ancient sources index", "https://attalus.org/names/d/diodorus.html", "Lists Diodorus of Tyre as a 2nd-century BC Peripatetic."),
+            ("Wikidata", "https://www.wikidata.org/wiki/Q905827", "Canonical identity and coarse claims."),
+        ],
+    ),
+    "Q7263937": (
+        "POSSIBLE_ACTIVITY_DATE_MISINTERPRETATION",
+        "Both retained claims are century-precision BCE anchors. Checked sources describe Python of Aenus as floruit 4th-century BC and date an historical event around 360 BC, not birth and death; identity attribution also remains qualified. Suppress both sides pending source review.",
+        [
+            ("English Wikipedia", "https://en.wikipedia.org/wiki/Python_of_Aenus", "Describes floruit 4th-century BC and an event around 360 BC; warns of Python-of-Byzantium confusion."),
+            ("Wikidata", "https://www.wikidata.org/wiki/Q7263937", "Canonical identity and coarse claims."),
+        ],
+    ),
     "Q7029868": (
         "HISTORICAL_UNCERTAINTY",
         "1500 is the serialized anchor of a century-precision claim, not an exact birth. Retained circa 1472 and the historical 1475 tradition differ. Keep approximation and do not infer a firm birth or death date.",
@@ -80,7 +97,12 @@ CANONICAL_PREVIEWS = {
     "Q120690617": {"birth_year": (1970, 1979)},
     "Q2372894": {"death_year": (1715, 1706), "death_date": ("1715-06-09", None)},
 }
-DISPLAY_PREVIEWS = {"Q5521657": ("birth", "death"), "Q8008045": ("birth",)}
+DISPLAY_PREVIEWS = {
+    "Q5521657": ("birth", "death"),
+    "Q8008045": ("birth",),
+    "Q905827": ("birth", "death"),
+    "Q7263937": ("birth", "death"),
+}
 
 # Phase 10A.8d reviewed display-only decisions.  These are applied only to new
 # local presentation, never persisted as canonical date values or retroactively
