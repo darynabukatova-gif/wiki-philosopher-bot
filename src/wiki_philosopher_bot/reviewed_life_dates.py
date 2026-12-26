@@ -29,9 +29,12 @@ def validate_reviews(wd):
         errors.append("Reviewed life dates require a Wikidata identity")
     for field, decision in reviews.items():
         label = "wikidata.reviewed_life_dates." + str(field)
-        if field not in FIELDS or not isinstance(decision, dict) or set(decision) != {
+        required = {
             "value", "previous_value", "reason", "source_urls", "reviewed_at", "observed_evidence"
-        }:
+        }
+        if field not in FIELDS or not isinstance(decision, dict) or set(decision) not in (
+            required, required | {"verification"}
+        ):
             errors.append(label + ": invalid field or decision keys")
             continue
         valid = (lambda v: type(v) is int and v != 0) if field.endswith("_year") else _day
@@ -52,8 +55,18 @@ def validate_reviews(wd):
                 return False
         if not isinstance(urls, list) or not urls or not all(isinstance(u, str) and good_url(u) for u in urls):
             errors.append(label + ": source URLs must be HTTP(S) links")
+        verification = decision.get("verification")
+        if verification is not None and (
+            not isinstance(verification, dict) or set(verification) != {"basis", "verified_at", "original_evidence"}
+            or verification.get("basis") != "current_canonical_snapshot"
+            or verification.get("original_evidence") is not None
+        ):
+            errors.append(label + ": invalid verification provenance")
+            continue
         try:
-            stamp = datetime.fromisoformat(decision["reviewed_at"].replace("Z", "+00:00"))
+            time_value = (verification["verified_at"] if verification and decision["reviewed_at"] is None
+                          else decision["reviewed_at"])
+            stamp = datetime.fromisoformat(time_value.replace("Z", "+00:00"))
             if stamp.utcoffset() is None:
                 raise ValueError
         except (ValueError, TypeError, AttributeError, OverflowError):

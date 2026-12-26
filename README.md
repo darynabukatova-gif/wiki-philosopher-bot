@@ -357,6 +357,16 @@ The installed console commands are:
 - `wiki-philosopher-data-quality-report` (read-only whole-dataset completeness,
   life-date, quote, link, posting, and outbox audit; writes JSON under
   `reports/data-quality/` or to `--json PATH` and never contacts the network)
+
+The fixed six-record reviewed application is available with
+`python -m wiki_philosopher_bot.cli.apply_reviewed_life_dates --data-folder PATH --expected-sha SHA --json REPORT`.
+It defaults to dry-run. An eventual apply additionally requires `--apply --backup-folder PATH`.
+Review the verified-now provenance first: historical review timestamps and evidence
+remain explicitly unknown; current retained observations are not fresh source fetches.
+Stop competing workflow/local writers before apply. The lock is process-local and
+SHA checks detect changes but cannot eliminate a race between the final check and
+atomic replacement. Never use a Git synchronization step as a replacement for
+reviewing the actual target database hash.
 - `wiki-philosopher-preview-reviewed-life-dates --data-folder PATH --reviewed-at ISO_TIMESTAMP --json PATH`
   uses the fetched private `origin/main` snapshot without updating the checkout.
   It replays synthetic rejected claims only in disposable databases and has no apply mode.
