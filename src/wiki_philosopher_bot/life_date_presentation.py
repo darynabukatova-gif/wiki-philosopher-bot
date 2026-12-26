@@ -2,7 +2,10 @@
 
 from wiki_philosopher_bot.presentation import format_life_year
 from wiki_philosopher_bot.wikipedia_api import classify_wikidata_life_date
-from wiki_philosopher_bot.reviewed_life_dates import DISPLAY_KEY, KEY, validate_display_overrides
+from wiki_philosopher_bot.reviewed_life_dates import (
+    ACTIVITY_KEY, DISPLAY_KEY, KEY, validate_activity_override,
+    validate_display_overrides,
+)
 from wiki_philosopher_bot.life_date_review_notes import REVIEWED_DISPLAY_OVERRIDES
 
 
@@ -208,4 +211,116 @@ def format_life_dates_coarse_disambiguated(record):
     else:
         text = ""
     result["text"] = text
+    return result
+
+
+def _format_signed_year_for_review(year):
+    if not _valid_year(year):
+        return None
+    return format_life_year(year)
+
+
+def format_reviewed_life_date_decision(decision):
+    """Format one validated experimental display decision.
+
+    This function is deliberately not called by the production formatter.  It
+    returns ``None`` for suppression/unknown and never converts a coarse source
+    anchor into a point year.
+    """
+    if not isinstance(decision, dict):
+        return None
+    action = decision.get("action")
+    if action in ("suppress", "unknown"):
+        return None
+    if action == "point":
+        return _format_signed_year_for_review(decision.get("value"))
+    if action == "approximate_point":
+        value = _format_signed_year_for_review(decision.get("value"))
+        return "c. " + value if value is not None else None
+    if action == "century_label":
+        label = decision.get("label")
+        return label.strip() if isinstance(label, str) and label.strip() else None
+    if action == "bounded_range":
+        bounds = decision.get("bounds")
+        if not isinstance(bounds, dict):
+            return None
+        start, end = bounds.get("earliest"), bounds.get("latest")
+        if not _valid_year(start) or not _valid_year(end) or start > end:
+            return None
+        if start < 0 and end < 0:
+            return "c. {}–{} BCE".format(-start, -end)
+        if start >= 0 and end >= 0:
+            return "c. {}–{}".format(start, end)
+        return "c. {}–c. {}".format(format_life_year(start), format_life_year(end))
+    if action == "alternative_years":
+        values = decision.get("values")
+        if not isinstance(values, list) or len(values) < 2 or not all(_valid_year(v) for v in values):
+            return None
+        formatted = ["c. " + format_life_year(value) for value in values]
+        return " or ".join(formatted)
+    return None
+
+
+def format_reviewed_activity(record):
+    """Return a separate floruit/activity annotation, never a lifespan suffix."""
+    wikidata = record.get("wikidata", {}) if isinstance(record, dict) else {}
+    activity = wikidata.get(ACTIVITY_KEY)
+    if not isinstance(activity, dict) or validate_activity_override(wikidata):
+        return {"text": "", "displayable": False, "reason": "invalid_or_absent"}
+    period = activity["period"]
+    start, end = period["earliest"], period["latest"]
+    if start < 0 and end < 0:
+        text = "active c. {}–{} BCE".format(-start, -end)
+    elif start >= 0 and end >= 0:
+        text = "active c. {}–{}".format(start, end)
+    else:
+        text = "active c. {}–c. {}".format(format_life_year(start), format_life_year(end))
+    return {"text": text, "displayable": True, "source": "reviewed_activity"}
+
+
+def format_life_dates_experimental(record):
+    """Apply reviewed experimental actions without changing production output."""
+    # Start with the exact production policy, including its existing reviewed
+    # QID-bound safeguards. New actions are layered on only for audit/preview.
+    result = format_life_dates_for_production(record)
+    wikidata = record.get("wikidata", {}) if isinstance(record, dict) else {}
+    overrides = wikidata.get(DISPLAY_KEY)
+    valid_overrides = isinstance(overrides, dict) and not validate_display_overrides(wikidata)
+    if not valid_overrides:
+        result["activity"] = format_reviewed_activity(record)
+        return result
+    range_like = False
+    for side in ("birth", "death"):
+        decision = overrides.get(side)
+        if not isinstance(decision, dict):
+            continue
+        action = decision.get("action")
+        if action in ("suppress", "unknown"):
+            result[side].update(source="reviewed_display_override", displayable=False,
+                                formatted_year=None, suppression_reason=action)
+        else:
+            formatted = format_reviewed_life_date_decision(decision)
+            if formatted is None:
+                result[side].update(source="suppressed", displayable=False,
+                                    formatted_year=None, suppression_reason="invalid_reviewed_decision")
+            else:
+                result[side].update(source="reviewed_display_override", displayable=True,
+                                    formatted_year=formatted, selected_year=decision.get("value"),
+                                    structured_category=action)
+            if action in ("bounded_range", "alternative_years", "century_label"):
+                range_like = True
+    birth, death = result["birth"], result["death"]
+    if birth["displayable"] and death["displayable"]:
+        if range_like:
+            text = "(born {}; died {})".format(birth["formatted_year"], death["formatted_year"])
+        else:
+            text = "({}–{})".format(birth["formatted_year"], death["formatted_year"])
+    elif birth["displayable"]:
+        text = "(born {})".format(birth["formatted_year"])
+    elif death["displayable"]:
+        text = "(died {})".format(death["formatted_year"])
+    else:
+        text = ""
+    result["text"] = text
+    result["activity"] = format_reviewed_activity(record)
     return result

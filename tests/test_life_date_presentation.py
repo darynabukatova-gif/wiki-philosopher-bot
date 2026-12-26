@@ -1,8 +1,9 @@
 from wiki_philosopher_bot.life_date_presentation import (format_life_dates,
     format_life_dates_coarse_candidate, format_life_dates_coarse_disambiguated,
-    format_life_dates_for_production)
+    format_life_dates_experimental, format_life_dates_for_production,
+    format_reviewed_activity, format_reviewed_life_date_decision)
 from wiki_philosopher_bot.database_schema import validate_database_entry
-from wiki_philosopher_bot.reviewed_life_dates import validate_display_overrides
+from wiki_philosopher_bot.reviewed_life_dates import validate_activity_override, validate_display_overrides
 
 
 def record(birth=None, death=None, birth_time=None, death_time=None):
@@ -127,3 +128,67 @@ def test_production_formatter_suppresses_diodorus_and_python_only():
     assert format_life_dates_for_production(diodorus)["text"] == ""
     assert format_life_dates_for_production(python)["text"] == ""
     assert format_life_dates_for_production(unrelated)["text"] == "(1913–1960)"
+
+
+def reviewed(action, qid="Q1", **extra):
+    value = {"action": action, "qid": qid, "reason": "reviewed fixture",
+             "source_urls": ["https://example.org/review"],
+             "reviewed_at": "2026-12-26T00:00:00Z"}
+    value.update(extra)
+    return value
+
+
+def test_experimental_display_actions_cover_point_approximate_range_alternative_and_century():
+    assert format_reviewed_life_date_decision(reviewed("point", value=-490)) == "490 BCE"
+    assert format_reviewed_life_date_decision(reviewed("approximate_point", value=245)) == "c. 245"
+    assert format_reviewed_life_date_decision(reviewed("bounded_range", bounds={"earliest": -586, "latest": -569})) == "c. 586–569 BCE"
+    assert format_reviewed_life_date_decision(reviewed("alternative_years", values=[1467, 1469])) == "c. 1467 or c. 1469"
+    assert format_reviewed_life_date_decision(reviewed("century_label", value=-500, label="5th century BCE")) == "5th century BCE"
+
+
+def test_experimental_metadata_is_qid_bound_and_production_is_unchanged():
+    value = record(1467, 1550, evidence(1469), evidence(1550))
+    value["wikidata"]["qid"] = "Q579194"
+    value["wikidata"]["reviewed_life_date_display"] = {"birth": reviewed("alternative_years", "Q579194", values=[1467, 1469])}
+    assert format_life_dates_experimental(value)["text"] == "(born c. 1467 or c. 1469; died 1550)"
+    # New actions are audit-only; the production formatter ignores them.
+    assert format_life_dates_for_production(value)["text"] == "(died 1550)"
+    wrong = record(1467, 1550, evidence(1469), evidence(1550))
+    wrong["wikidata"].update(qid="Q579194", reviewed_life_date_display={"birth": reviewed("point", "Q999", value=1467)})
+    assert validate_display_overrides(wrong["wikidata"])
+    assert format_life_dates_experimental(wrong)["text"] == "(died 1550)"
+
+
+def test_activity_period_is_separate_from_lifespan():
+    value = record(-150, -200, evidence(-150, "century"), evidence(-200, "century"))
+    value["wikidata"].update(qid="Q905827", reviewed_life_date_activity={
+        "action": "floruit", "qid": "Q905827", "reason": "activity evidence",
+        "source_urls": ["https://example.org/activity"],
+        "reviewed_at": "2026-12-26T00:00:00Z",
+        "period": {"earliest": -118, "latest": -110},
+    })
+    assert validate_activity_override(value["wikidata"]) == []
+    result = format_life_dates_experimental(value)
+    assert result["text"] == ""
+    assert result["activity"]["text"] == "active c. 118–110 BCE"
+    assert format_reviewed_activity(value)["text"] == "active c. 118–110 BCE"
+
+
+def test_unknown_and_suppress_are_distinct_but_both_omit_suffix():
+    for action in ("unknown", "suppress"):
+        value = record(1913, 1960, evidence(1913), evidence(1960))
+        value["wikidata"].update(qid="Q1", reviewed_life_date_display={"birth": reviewed(action)})
+        result = format_life_dates_experimental(value)
+        assert result["text"] == "(died 1960)"
+        assert result["birth"]["suppression_reason"] == action
+
+
+def test_invalid_action_specific_values_are_rejected():
+    base = {"qid": "Q1", "reason": "x", "source_urls": ["https://example.org"], "reviewed_at": "2026-12-26T00:00:00Z"}
+    for decision in [
+        {**base, "action": "point", "value": "1913"},
+        {**base, "action": "bounded_range", "bounds": {"earliest": 1960, "latest": 1913}},
+        {**base, "action": "alternative_years", "values": [1913]},
+        {**base, "action": "century_label", "value": -500},
+    ]:
+        assert validate_display_overrides({"qid": "Q1", "reviewed_life_date_display": {"birth": decision}})

@@ -7,6 +7,7 @@ from urllib.parse import urlsplit
 
 KEY = "reviewed_life_dates"
 DISPLAY_KEY = "reviewed_life_date_display"
+ACTIVITY_KEY = "reviewed_life_date_activity"
 FIELDS = tuple(side + suffix for side in ("birth", "death") for suffix in ("_year", "_date"))
 
 
@@ -93,17 +94,30 @@ def validate_display_overrides(wd):
         return ["wikidata.{} must be a nonempty side mapping".format(DISPLAY_KEY)]
     errors = []
     qid = wd.get("qid")
+    base = {"action", "qid", "reason", "source_urls", "reviewed_at"}
+    actions = {"suppress", "unknown", "point", "approximate_point",
+               "bounded_range", "alternative_years", "century_label"}
     for side, decision in overrides.items():
         label = "wikidata.{}.{}".format(DISPLAY_KEY, side)
         if side not in ("birth", "death") or not isinstance(decision, dict):
             errors.append(label + ": invalid side or decision")
             continue
-        required = {"action", "qid", "reason", "source_urls", "reviewed_at"}
-        if set(decision) != required:
+        if not base.issubset(decision):
             errors.append(label + ": invalid decision keys")
             continue
-        if decision["action"] != "suppress":
-            errors.append(label + ": action must be suppress")
+        action = decision.get("action")
+        if action not in actions:
+            errors.append(label + ": unsupported action")
+            continue
+        expected_extra = {
+            "suppress": set(), "unknown": set(),
+            "point": {"value"}, "approximate_point": {"value"},
+            "bounded_range": {"bounds"}, "alternative_years": {"values"},
+            "century_label": {"value", "label"},
+        }[action]
+        if set(decision) != base | expected_extra:
+            errors.append(label + ": invalid action-specific keys")
+            continue
         if decision["qid"] != qid or not isinstance(qid, str) or not qid.startswith("Q") or not qid[1:].isdigit():
             errors.append(label + ": QID does not match canonical identity")
         if not isinstance(decision["reason"], str) or not decision["reason"].strip():
@@ -119,6 +133,57 @@ def validate_display_overrides(wd):
                 raise ValueError
         except (ValueError, TypeError, AttributeError, OverflowError):
             errors.append(label + ": reviewed_at must include a timezone")
+        is_int = lambda value: type(value) is int
+        if action in ("point", "approximate_point", "century_label") and not is_int(decision.get("value")):
+            errors.append(label + ": value must be a signed integer year")
+        if action == "century_label" and (
+                not isinstance(decision.get("label"), str) or not decision["label"].strip()):
+            errors.append(label + ": label is required")
+        if action == "bounded_range":
+            bounds = decision.get("bounds")
+            if (not isinstance(bounds, dict) or set(bounds) != {"earliest", "latest"}
+                    or not is_int(bounds.get("earliest")) or not is_int(bounds.get("latest"))
+                    or bounds["earliest"] > bounds["latest"]):
+                errors.append(label + ": bounds must contain ordered signed integer years")
+        if action == "alternative_years":
+            values = decision.get("values")
+            if (not isinstance(values, list) or len(values) < 2
+                    or not all(is_int(value) for value in values)
+                    or len(set(values)) != len(values)):
+                errors.append(label + ": values must contain at least two distinct signed integer years")
+    return errors
+
+
+def validate_activity_override(wd):
+    """Validate a separate, non-lifespan floruit/activity decision."""
+    if ACTIVITY_KEY not in wd:
+        return []
+    value = wd[ACTIVITY_KEY]
+    errors = []
+    label = "wikidata." + ACTIVITY_KEY
+    if not isinstance(value, dict):
+        return [label + " must be an object"]
+    required = {"action", "qid", "reason", "source_urls", "reviewed_at", "period"}
+    if set(value) != required or value.get("action") != "floruit":
+        return [label + ": invalid floruit decision keys or action"]
+    if value.get("qid") != wd.get("qid"):
+        errors.append(label + ": QID does not match canonical identity")
+    period = value.get("period")
+    if (not isinstance(period, dict) or set(period) != {"earliest", "latest"}
+            or type(period.get("earliest")) is not int or type(period.get("latest")) is not int
+            or period["earliest"] > period["latest"]):
+        errors.append(label + ": period must contain ordered signed integer years")
+    if not isinstance(value.get("reason"), str) or not value["reason"].strip():
+        errors.append(label + ": reason is required")
+    urls = value.get("source_urls")
+    if not isinstance(urls, list) or not urls or not all(isinstance(u, str) and u.startswith(("http://", "https://")) and not any(c.isspace() for c in u) for u in urls):
+        errors.append(label + ": source URLs must be HTTP(S) links")
+    try:
+        stamp = datetime.fromisoformat(value["reviewed_at"].replace("Z", "+00:00"))
+        if stamp.utcoffset() is None:
+            raise ValueError
+    except (ValueError, TypeError, AttributeError, OverflowError, KeyError):
+        errors.append(label + ": reviewed_at must include a timezone")
     return errors
 
 
@@ -130,12 +195,18 @@ def preserve_reviews(old, candidate):
             if candidate.get("qid") != old.get("qid"):
                 raise ValueError("Cannot transfer reviewed life-date display decisions to a different Wikidata identity")
             candidate[DISPLAY_KEY] = deepcopy(old[DISPLAY_KEY])
+        if ACTIVITY_KEY in old:
+            if candidate.get("qid") != old.get("qid"):
+                raise ValueError("Cannot transfer reviewed life-date activity to a different Wikidata identity")
+            candidate[ACTIVITY_KEY] = deepcopy(old[ACTIVITY_KEY])
         return candidate
     if candidate.get("qid") != old.get("qid"):
         raise ValueError("Cannot transfer reviewed life dates to a different Wikidata identity")
     candidate[KEY] = deepcopy(reviews)
     if DISPLAY_KEY in old:
         candidate[DISPLAY_KEY] = deepcopy(old[DISPLAY_KEY])
+    if ACTIVITY_KEY in old:
+        candidate[ACTIVITY_KEY] = deepcopy(old[ACTIVITY_KEY])
     for field in ("birth_time", "death_time"):
         if candidate.get(field) is None and old.get(field) is not None:
             candidate[field] = deepcopy(old[field])
