@@ -891,13 +891,17 @@ def validate_database_entry(entry: dict) -> List[str]:
 
         # Life-time evidence was added after the original canonical schema.
         # Omitted fields remain equivalent to null for historical records.
-        for field_name, property_id in (
-            ("birth_time", "P569"),
-            ("death_time", "P570"),
-        ):
-            if field_name not in wikidata:
-                continue
-            value = wikidata.get(field_name)
+        from wiki_philosopher_bot.reviewed_life_dates import FIELDS, KEY, validate_reviews
+        errors.extend(validate_reviews(wikidata))
+        time_fields = [("birth_time", "P569", wikidata.get("birth_time")),
+                       ("death_time", "P570", wikidata.get("death_time"))]
+        reviews = wikidata.get(KEY)
+        if isinstance(reviews, dict):
+            time_fields.extend(
+                (KEY + "." + field + ".observed_evidence",
+                 "P569" if field.startswith("birth") else "P570", decision.get("observed_evidence"))
+                for field, decision in reviews.items() if field in FIELDS and isinstance(decision, dict))
+        for field_name, property_id, value in time_fields:
             if value is None:
                 continue
             if not isinstance(value, dict):

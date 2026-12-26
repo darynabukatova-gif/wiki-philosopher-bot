@@ -152,7 +152,8 @@ def _finding_categories(entry):
         evidence = wikidata.get(side + "_time")
         legacy = _year(wikidata.get(side + "_year"))
         selected = _year(evidence.get("year")) if isinstance(evidence, dict) else None
-        if legacy is not None and selected is not None and legacy != selected:
+        if (side + "_year" not in wikidata.get("reviewed_life_dates", {})
+                and legacy is not None and selected is not None and legacy != selected):
             findings.append("structured_year_disagrees_legacy_year")
             break
     if _has_overlapping_bounds(wikidata.get("birth_time"), wikidata.get("death_time")):

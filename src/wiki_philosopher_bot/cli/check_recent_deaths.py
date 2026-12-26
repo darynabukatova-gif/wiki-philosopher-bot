@@ -23,6 +23,8 @@ from wiki_philosopher_bot.config import (
     RECENT_DEATH_WINDOW_YEARS,
 )
 from wiki_philosopher_bot.cli.refresh_wikidata_dates import detect_recent_death_update
+from wiki_philosopher_bot.reviewed_life_dates import KEY, merge_observation, reviewed_disagreements
+from wiki_philosopher_bot.wikipedia_api import get_life_date_evidence_from_wikidata
 from wiki_philosopher_bot.run_reporting import save_recent_death_report
 from wiki_philosopher_bot.date_policy import (
     date_is_within_recent_policy, recent_death_policy,
@@ -312,6 +314,26 @@ def run_apply(
         if error is not None:
             _record_failure(results, title, error, old_year, old_date); continue
         results["successfully_checked"] += 1
+        reviewed_observation = None
+        if wikidata.get(KEY) and new_year is not None:
+            observation = get_life_date_evidence_from_wikidata(entities[qid])
+            observation.pop("birth_time", None)
+            reviewed_observation = merge_observation(wikidata, observation, ("death_year", "death_date"))
+            if (new_year, new_date) != (reviewed_observation["death_year"], reviewed_observation["death_date"]):
+                # The merged canonical year can still advance when only the
+                # exact day is protected. No event may use the rejected day.
+                try:
+                    update_database_entry(database, title, lambda item: item.update(wikidata=reviewed_observation),
+                                          DATABASE_FILE, data_folder, persistence_lock)
+                except (ValueError, OSError) as exc:
+                    _record_failure(results, title, str(exc), old_year, old_date)
+                    continue
+                results["correction_review_required"] += 1
+                detail = _title_detail(title, old_year, old_date, reviewed_observation["death_year"],
+                                       reviewed_observation["death_date"], "correction_review_required")
+                detail["reviewed_source_disagreements"] = reviewed_disagreements(reviewed_observation)
+                results["title_details"].append(detail)
+                continue
         if new_year is None:
             results["no_death_found"] += 1
             results["title_details"].append(_title_detail(title, old_year, old_date, old_year, old_date, "no_death_found")); continue
@@ -339,12 +361,17 @@ def run_apply(
                 notification = make_pending_recent_death_notification(
                     title, qid, new_date, format_single_recent_death_notification(entry, new_date), now=now,
                 )
-                record_recent_death_discovery(database, title, new_year, new_date, notification, DATABASE_FILE, data_folder, persistence_lock)
+                record_recent_death_discovery(database, title, new_year, new_date, notification, DATABASE_FILE, data_folder, persistence_lock,
+                    **({"death_time": reviewed_observation.get("death_time")} if reviewed_observation else {}))
                 outcome = "pending_notification_created"
                 results["recent_deaths"] += 1; results["pending_notifications"] += 1
                 results["recent_death_updates"].append({"title": title, "death_date": new_date, "notification_id": notification["notification_id"]})
             else:
-                update_entry_death(database, title, new_year, new_date, data_folder)
+                if reviewed_observation is None:
+                    update_entry_death(database, title, new_year, new_date, data_folder)
+                else:
+                    update_database_entry(database, title, lambda item: item.update(wikidata=reviewed_observation),
+                                          DATABASE_FILE, data_folder, persistence_lock)
                 if new_date is None:
                     outcome = "imprecise_death"; results["imprecise_deaths"] += 1
                 elif existing_same is not None:

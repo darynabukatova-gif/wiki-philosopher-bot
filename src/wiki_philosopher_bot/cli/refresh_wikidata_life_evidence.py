@@ -32,6 +32,7 @@ from wiki_philosopher_bot.wikipedia_api import (
     wikidata_time_claim_evidence,
 )
 from wiki_philosopher_bot.config import REQUEST_TIMEOUT
+from wiki_philosopher_bot.reviewed_life_dates import KEY, merge_observation, reviewed_disagreements
 
 REPORT_DIRECTORY = Path("reports/wikidata-life-evidence-refresh")
 SEMANTIC_CATEGORIES = (
@@ -319,9 +320,19 @@ def collect_proposals(database, titles, *, limiter=None):
                   "death_time": evidence["death_time"]}
         changed = False
         audit = {"title": title, "qid": qid}
+        if old.get(KEY):
+            audit["reviewed_source_disagreements"] = reviewed_disagreements(
+                merge_observation(old, evidence, ()))
         for side in ("birth", "death"):
             field = "{}_time".format(side)
-            side_audit = _side_audit(old, entity, side)
+            # On selected reviewed records, capture changed source evidence
+            # even if this side was already populated. Never clear it on absence.
+            if old.get(KEY) and evidence[field] and evidence[field].get("status") == "available" and evidence[field] != old.get(field):
+                side_audit = {"status": "proposed", "reason": "updated_reviewed_source_observation",
+                              "proposal": evidence[field],
+                              "legacy_comparison": _source_diagnostics(old, evidence, side)}
+            else:
+                side_audit = _side_audit(old, entity, side)
             audit[side] = side_audit
             status = side_audit["status"]
             results["side_status_counts"][side][status] = results["side_status_counts"][side].get(status, 0) + 1
@@ -367,7 +378,8 @@ def collect_proposals(database, titles, *, limiter=None):
 
 def apply_proposals(database, proposals):
     for title, fields in proposals.items():
-        database[title]["wikidata"].update(copy.deepcopy(fields))
+        old = database[title]["wikidata"]
+        database[title]["wikidata"] = merge_observation(old, copy.deepcopy(fields), fields)
 
 
 def run_refresh(database, data_folder, report_dir, *, apply=False, limit=None):

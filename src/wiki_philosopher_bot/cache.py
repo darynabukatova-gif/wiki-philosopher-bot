@@ -487,6 +487,9 @@ def update_database_entry(
 
         updated_entry = copy.deepcopy(latest_entry)
         update_callback(updated_entry)
+        from wiki_philosopher_bot.reviewed_life_dates import preserve_reviews
+        if isinstance(updated_entry.get("wikidata"), dict):
+            preserve_reviews(latest_entry["wikidata"], updated_entry["wikidata"])
 
         if updated_entry.get("title") != title:
             raise ValueError("update_callback must not change entry title")
@@ -641,6 +644,7 @@ def append_recent_death_notification(
 
 def record_recent_death_discovery(
     database, title, death_year, death_date, notification, filename, data_folder, persistence_lock,
+    *, death_time=None,
 ):
     """Persist death facts and an actionable pending event in one rewrite."""
     if title not in database:
@@ -653,8 +657,14 @@ def record_recent_death_discovery(
 
     def record(candidate):
         wikidata = candidate["wikidata"]
+        from wiki_philosopher_bot.reviewed_life_dates import KEY
+        if any(field in wikidata.get(KEY, {}) and wikidata[field] != value
+               for field, value in (("death_year", death_year), ("death_date", death_date))):
+            raise ValueError("Recent-death notification conflicts with reviewed life dates")
         wikidata["death_year"] = death_year
         wikidata["death_date"] = death_date
+        if death_time is not None:
+            wikidata["death_time"] = copy.deepcopy(death_time)
         notifications = candidate.setdefault("recent_death_notifications", [])
         if any(item.get("notification_id") == notification["notification_id"] for item in notifications):
             raise ValueError("Duplicate recent-death notification ID for title: {}".format(title))

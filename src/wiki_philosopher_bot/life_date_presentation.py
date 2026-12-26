@@ -2,6 +2,7 @@
 
 from wiki_philosopher_bot.presentation import format_life_year
 from wiki_philosopher_bot.wikipedia_api import classify_wikidata_life_date
+from wiki_philosopher_bot.reviewed_life_dates import KEY
 
 
 _POINT = {"day", "month", "year"}
@@ -24,6 +25,15 @@ def _side(record, side):
               "selected_year": None, "formatted_year": None,
               "approximate": False, "displayable": False,
               "suppression_reason": None}
+    reviews = wikidata.get(KEY, {})
+    if side + "_year" in reviews or side + "_date" in reviews and wikidata.get(side + "_date"):
+        year = (legacy if side + "_year" in reviews else int(wikidata[side + "_date"][:4]))
+        if _valid_year(year):
+            result.update(source="reviewed", selected_year=year,
+                          formatted_year=format_life_year(year), displayable=True)
+        else:
+            result["suppression_reason"] = "reviewed_unknown"
+        return result
     if evidence is None:
         if _valid_year(legacy):
             result.update(source="legacy_fallback", selected_year=legacy,
@@ -61,9 +71,9 @@ def format_life_dates(record):
     if birth["displayable"] and death["displayable"]:
         by, dy = birth["selected_year"], death["selected_year"]
         if by > dy:
-            if birth["source"] == "structured" and death["source"] == "legacy_fallback":
+            if birth["source"] in ("structured", "reviewed") and death["source"] == "legacy_fallback":
                 death.update(source="suppressed", displayable=False, suppression_reason="mixed_chronology_conflict")
-            elif death["source"] == "structured" and birth["source"] == "legacy_fallback":
+            elif death["source"] in ("structured", "reviewed") and birth["source"] == "legacy_fallback":
                 birth.update(source="suppressed", displayable=False, suppression_reason="mixed_chronology_conflict")
             elif birth["source"] == death["source"] == "structured":
                 birth.update(source="suppressed", displayable=False, suppression_reason="structured_chronology_conflict")
@@ -98,6 +108,8 @@ def format_life_dates_coarse_candidate(record):
     result = format_life_dates(record)
     wikidata = record.get("wikidata", {}) if isinstance(record, dict) else {}
     for side in ("birth", "death"):
+        if result[side]["source"] == "reviewed" or result[side]["suppression_reason"] == "reviewed_unknown":
+            continue
         evidence = wikidata.get(side + "_time")
         qualifiers = evidence.get("qualifiers") if isinstance(evidence, dict) else None
         earliest = qualifiers.get("P1319") if isinstance(qualifiers, dict) else None

@@ -21,10 +21,12 @@ from wiki_philosopher_bot.date_policy import (
     date_is_within_recent_policy, recent_death_policy,
 )
 from wiki_philosopher_bot.runtime import persistence_lock
+from wiki_philosopher_bot.reviewed_life_dates import KEY, merge_observation, reviewed_disagreements
 from wiki_philosopher_bot.utils import (
     RateLimiter, chunk_list, is_semantically_postable_philosopher,
 )
 from wiki_philosopher_bot.wikipedia_api import (
+    get_life_date_evidence_from_wikidata,
     get_wikidata_entities_batch,
     get_wikidata_time_claim_value,
     parse_wikidata_time_claim_exact_date,
@@ -453,9 +455,35 @@ def run_exact_date_enrichment(
             })
             continue
         results["successfully_checked"] += 1
+        entry = database[title]
+        old = entry["wikidata"]
+        reviewed = old.get(KEY, {})
+        observed = get_life_date_evidence_from_wikidata(entities[qid]) if reviewed else None
+        if reviewed:
+            # Compare unprotected sides against their effective inputs, so one
+            # reviewed disagreement cannot block enrichment on the other side.
+            for side in ("birth", "death"):
+                year, exact = side + "_year", side + "_date"
+                if ((exact in reviewed and old[exact] != evidence[side]["date"])
+                        or (year in reviewed and old[year] != evidence[side]["year"])):
+                    evidence[side] = {"year": old.get(year), "date": None, "exact_date_status": "reviewed"}
         detail = _exact_date_enrichment_decision(
-            title, database[title], evidence
+            title, entry, evidence
         )
+        if reviewed:
+            proposed = {} if detail["classification"] == "conflict-review-required" else {
+                field: detail["new_" + field] for field in detail["fields_to_write"]}
+            merged = merge_observation(old, {**observed, **proposed}, proposed)
+            detail["reviewed_source_disagreements"] = reviewed_disagreements(merged)
+            if apply and merged != old:
+                try:
+                    update_database_entry(database, title, lambda item: item.update(wikidata=merged),
+                                          DATABASE_FILE, data_folder, persistence_lock)
+                except (OSError, ValueError) as exc:
+                    results["operational_failures"] += 1
+                    results["errors"].append({"title": title, "type": "PersistenceError", "message": str(exc)})
+                else:
+                    results["records_updated"] += 1
         results["titles"].append(detail)
         classification = detail["classification"]
         if classification == "conflict-review-required":
@@ -473,7 +501,7 @@ def run_exact_date_enrichment(
         results["death_date_proposals"] += "death_date" in fields
         results["both_date_proposals"] += {"birth_date", "death_date"} <= fields
         results["proposals"].append(detail)
-        if not apply:
+        if not apply or reviewed:
             continue
         try:
             _persist_exact_date_proposal(database, detail, data_folder)
@@ -698,6 +726,28 @@ def run_apply(
                 results, title, "MalformedEntity", parse_error,
                 old_birth, old_death, old_death_date,
             )
+            continue
+        if wikidata.get(KEY):
+            observed = get_life_date_evidence_from_wikidata(entities[qid])
+            if new_death_date is None or (
+                old_death_date is not None and old_death_date != new_death_date
+            ):
+                observed["death_date"] = old_death_date
+                if old_death_date and new_death_date:
+                    observed["death_year"] = old_death
+                    results["conflicts_review_required"] += 1
+            merged = merge_observation(wikidata, observed, ("birth_year", "death_year", "death_date"))
+            try:
+                if merged != wikidata:
+                    update_database_entry(database, title, lambda item: item.update(wikidata=merged),
+                                          DATABASE_FILE, data_folder, persistence_lock)
+            except (OSError, ValueError) as exc:
+                _record_failure(results, title, type(exc).__name__, str(exc), old_birth, old_death, old_death_date)
+                continue
+            _apply_successful_dates(results, title, old_birth, old_death, old_death_date,
+                                    merged["birth_year"], merged["death_year"], merged["death_date"],
+                                    today, recent_policy)
+            results["titles"][-1]["reviewed_source_disagreements"] = reviewed_disagreements(merged)
             continue
         if (
             old_death_date is not None

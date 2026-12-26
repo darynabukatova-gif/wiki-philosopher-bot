@@ -19,6 +19,7 @@ from wiki_philosopher_bot.database_schema import (
     recent_death_notifications,
 )
 from wiki_philosopher_bot.presentation import has_definite_summary_life_date_conflict
+from wiki_philosopher_bot.reviewed_life_dates import KEY, reviewed_disagreements
 from wiki_philosopher_bot.utils import (
     has_current_usable_quotes,
     has_usable_posting_summary,
@@ -270,6 +271,7 @@ def quality_findings_for_accepted_entries(entries):
         "exact_date_chronology_impossible": [],
         "exact_date_year_disagrees_stored_year": [],
         "structured_year_disagrees_legacy_year": [],
+        "reviewed_life_date_source_disagreements": [],
         "identical_or_overlapping_bounded_ranges": [],
         "accepted_missing_qid": [],
         "wikidata_available_without_useful_life_evidence": [],
@@ -278,6 +280,8 @@ def quality_findings_for_accepted_entries(entries):
     for entry in sorted(entries, key=lambda value: value.get("title", "")):
         wikidata = entry.get("wikidata") or {}
         title_ref = _entry_ref(entry)
+        for disagreement in reviewed_disagreements(wikidata):
+            findings["reviewed_life_date_source_disagreements"].append(dict(title_ref, **disagreement))
         birth_year = _signed_year(wikidata.get("birth_year"))
         death_year = _signed_year(wikidata.get("death_year"))
         if birth_year is not None and death_year is not None:
@@ -303,7 +307,8 @@ def quality_findings_for_accepted_entries(entries):
                     findings["exact_date_year_disagrees_stored_year"].append(dict(title_ref, property=side, stored_year=year, exact_date=exact))
             evidence = wikidata.get(side + "_time")
             selected_year = evidence.get("year") if isinstance(evidence, dict) else None
-            if isinstance(selected_year, int) and year is not None and selected_year != year:
+            if (side + "_year" not in wikidata.get(KEY, {}) and isinstance(selected_year, int)
+                    and year is not None and selected_year != year):
                 findings["structured_year_disagrees_legacy_year"].append(dict(title_ref, property=side, legacy_year=year, selected_year=selected_year, precision_kind=evidence.get("precision_kind")))
         birth_evidence = wikidata.get("birth_time")
         death_evidence = wikidata.get("death_time")

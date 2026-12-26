@@ -291,6 +291,11 @@ def prepare_entity_cached(
     with stats_lock:
         stats["prepared_entities"] += 1
 
+    if database[title]["wikidata"].get("reviewed_life_dates"):
+        from wiki_philosopher_bot.reviewed_life_dates import reviewed_disagreements
+        for conflict in reviewed_disagreements(database[title]["wikidata"]):
+            print("Life-date review: {} {} {}".format(title, conflict["field"], conflict["classification"]))
+        return canonical_wikidata_to_prepared(title, database[title]["wikidata"])
     return prepared
 
 def accept(

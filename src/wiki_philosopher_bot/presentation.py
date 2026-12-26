@@ -175,12 +175,14 @@ def summary_leading_life_year_range(entry):
         if isinstance(value, str) and value and value not in titles:
             titles.append(value)
 
+    month = r"(?:Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|Jun(?:e)?|Jul(?:y)?|Aug(?:ust)?|Sep(?:tember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)"
+    day_month = r"(?:(?:0?[1-9]|[12]\d|3[01])\s+" + month + r"\s+)?"
     for title in titles:
         match = re.match(
-            r"^{}\s*\(([1-9]\d{{3}})\s*(?:–|-)\s*([1-9]\d{{3}})\)".format(
-                re.escape(title)
-            ),
+            r"^{}\s*\({}([1-9]\d{{3}})\s*[–-]\s*{}([1-9]\d{{3}})\)".format(
+                re.escape(title), day_month, day_month),
             summary["text"],
+            flags=re.IGNORECASE,
         )
         if match is not None:
             return int(match.group(1)), int(match.group(2))

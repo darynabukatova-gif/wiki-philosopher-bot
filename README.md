@@ -357,6 +357,12 @@ The installed console commands are:
 - `wiki-philosopher-data-quality-report` (read-only whole-dataset completeness,
   life-date, quote, link, posting, and outbox audit; writes JSON under
   `reports/data-quality/` or to `--json PATH` and never contacts the network)
+- `wiki-philosopher-preview-reviewed-life-dates --data-folder PATH --reviewed-at ISO_TIMESTAMP --json PATH`
+  uses the fetched private `origin/main` snapshot without updating the checkout.
+  It replays synthetic rejected claims only in disposable databases and has no apply mode.
+  Optional `wikidata.reviewed_life_dates` metadata pins individual canonical
+  year/date fields, including explicitly reviewed nulls, with independent
+  review provenance and retained Wikidata observations.
 - `wiki-philosopher-triage-data-quality` (read-only, record-level triage of the
   concrete quality findings; defaults to
   `reports/data-quality/exception-triage.json`)

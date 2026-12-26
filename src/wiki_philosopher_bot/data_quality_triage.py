@@ -93,6 +93,8 @@ def _point_conflicts(record):
     result = []
     wikidata = record.get("wikidata") or {}
     for side in ("birth", "death"):
+        if side + "_year" in wikidata.get("reviewed_life_dates", {}):
+            continue
         evidence = wikidata.get(side + "_time")
         if not isinstance(evidence, dict):
             continue
@@ -376,6 +378,7 @@ def build_exception_triage(database, canonical_database_sha256=None, generated_a
             "limitation": "The canonical snapshot does not retain raw absent P569/P570 property claims. A null structured field cannot distinguish a truly absent property from a non-value, unsupported, or otherwise unusable source claim unless a per-side malformed diagnostic is explicitly retained.",
         },
         "category_records": category_records,
+        "reviewed_life_date_source_disagreements": base["data_quality_findings"]["reviewed_life_date_source_disagreements"],
         "unique_records": unique_records,
     }
 
