@@ -723,6 +723,11 @@ def validate_database_entry(entry: dict) -> List[str]:
     if not isinstance(entry, dict):
         return ["Entry must be an object"]
 
+    # Optional metadata only; existing records require no migration.
+    if "portrait" in entry:
+        from wiki_philosopher_bot.portraits import validate_portrait
+        errors.extend(validate_portrait(entry["portrait"], entry.get("wikidata", {}).get("qid")))
+
     required_top_level = (
         "schema_version",
         "title",

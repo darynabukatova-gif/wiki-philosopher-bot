@@ -442,3 +442,25 @@ content licenses and attribution requirements.
 
 This project is licensed under the GNU General Public License v3.0.
 See [LICENSE](LICENSE) for details.
+
+### Portrait metadata preview (Phase 11B)
+
+Run `wiki-philosopher-preview-portraits --data-folder /path/to/private-data --qid Q859 --json /tmp/portraits.json`
+for at most five canonical QIDs. This reads records and queries Wikimedia metadata;
+output must be outside the data folder. It does not publish or enrich records.
+
+The shared `PortraitResolver` accepts a verified canonical QID. A sole P18 file
+and sole matching Commons P180 subject, usable creator attribution and a supported
+license are required for automatic selection. Missing or ambiguous evidence remains
+absent or review-only. The initial license allowlist is CC BY 4.0, CC BY-SA 4.0 and
+CC0 1.0; other licenses and public-domain assertions require later policy review.
+Source attribution HTML is retained as provenance and converted to plain text for
+safe rendering. Callers must escape that text when using HTML captions.
+
+`download_portrait` optionally retrieves verified JPEG/PNG bytes into an explicit
+content-addressed cache. Downloads reject HTTP redirects, enforce a byte cap and
+validate image contents and dimensions. Metadata uses the existing HTTP retries
+and a short run-local TTL cache; download failures are surfaced to callers for
+bounded preparation retries, never publication retries. Availability describes
+metadata eligibility; successful download and asset integrity must also be checked
+before any future media publication. Current production posts remain text only.
