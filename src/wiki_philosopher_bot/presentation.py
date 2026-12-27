@@ -295,7 +295,15 @@ def prepare_philosopher_message(philosopher, selected_quote=None):
     summary = summary or "No summary available."
     
     from wiki_philosopher_bot.life_date_presentation import format_life_dates_for_production
-    years = format_life_dates_for_production(philosopher)["text"]
+    life_result = format_life_dates_for_production(philosopher)
+    years = life_result["text"]
+    # Reviewed floruit/activity metadata is deliberately separate from a
+    # lifespan.  It may annotate a newly prepared heading, but never changes
+    # canonical dates or frozen attempts.  Existing records have no activity
+    # annotation and therefore retain byte-for-byte compatible formatting.
+    activity = life_result.get("activity", {}).get("text")
+    if activity and not years:
+        years = "({})".format(activity)
 
     wiki_title = title.replace(" ", "_")
 

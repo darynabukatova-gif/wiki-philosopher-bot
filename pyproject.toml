@@ -47,6 +47,7 @@ wiki-philosopher-life-date-display-review = "wiki_philosopher_bot.cli.life_date_
 wiki-philosopher-preview-reviewed-life-dates = "wiki_philosopher_bot.cli.preview_reviewed_life_dates:main"
 wiki-philosopher-propose-reviewed-birth-years = "wiki_philosopher_bot.cli.reviewed_birth_year_proposal:main"
 wiki-philosopher-apply-reviewed-birth-years = "wiki_philosopher_bot.cli.apply_reviewed_birth_years:main"
+wiki-philosopher-apply-reviewed-display-metadata = "wiki_philosopher_bot.cli.apply_reviewed_display_metadata:main"
 wiki-philosopher-apply-andre-malet-birth-year = "wiki_philosopher_bot.cli.apply_andre_malet_birth_year:main"
 wiki-philosopher-prepare-post = "wiki_philosopher_bot.cli.prepare_post:main"
 wiki-philosopher-prepare-report-post = "wiki_philosopher_bot.cli.prepare_report_post:main"

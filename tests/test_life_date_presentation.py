@@ -146,13 +146,18 @@ def test_experimental_display_actions_cover_point_approximate_range_alternative_
     assert format_reviewed_life_date_decision(reviewed("century_label", value=-500, label="5th century BCE")) == "5th century BCE"
 
 
-def test_experimental_metadata_is_qid_bound_and_production_is_unchanged():
+def test_alternative_years_explicitly_control_approximation_and_keep_legacy_default():
+    assert format_reviewed_life_date_decision(reviewed("alternative_years", values=[1705, 1706], approximate=False)) == "1705 or 1706"
+    assert format_reviewed_life_date_decision(reviewed("alternative_years", values=[-412, -403], approximate=True)) == "c. 412 BCE or c. 403 BCE"
+    assert format_reviewed_life_date_decision(reviewed("alternative_years", values=[1467, 1469])) == "c. 1467 or c. 1469"
+
+
+def test_reviewed_metadata_is_qid_bound_and_production_uses_valid_actions():
     value = record(1467, 1550, evidence(1469), evidence(1550))
     value["wikidata"]["qid"] = "Q579194"
     value["wikidata"]["reviewed_life_date_display"] = {"birth": reviewed("alternative_years", "Q579194", values=[1467, 1469])}
     assert format_life_dates_experimental(value)["text"] == "(born c. 1467 or c. 1469; died 1550)"
-    # New actions are audit-only; the production formatter ignores them.
-    assert format_life_dates_for_production(value)["text"] == "(died 1550)"
+    assert format_life_dates_for_production(value)["text"] == "(born c. 1467 or c. 1469; died 1550)"
     wrong = record(1467, 1550, evidence(1469), evidence(1550))
     wrong["wikidata"].update(qid="Q579194", reviewed_life_date_display={"birth": reviewed("point", "Q999", value=1467)})
     assert validate_display_overrides(wrong["wikidata"])
@@ -192,3 +197,26 @@ def test_invalid_action_specific_values_are_rejected():
         {**base, "action": "century_label", "value": -500},
     ]:
         assert validate_display_overrides({"qid": "Q1", "reviewed_life_date_display": {"birth": decision}})
+    invalid_approximation = reviewed("alternative_years", approximate="false", values=[1705, 1706])
+    assert validate_display_overrides({"qid": "Q1", "reviewed_life_date_display": {"birth": invalid_approximation}})
+
+
+def test_phase10b4a_reviewed_alternative_headings():
+    from wiki_philosopher_bot.reviewed_display_application import PLAN
+
+    headings = {
+        "Q8008045": ("William Dudgeon", "(born 1705 or 1706; died 1743)"),
+        "Q59180": ("Diogenes", "(born c. 412 BCE or c. 403 BCE; died c. 323 BCE)"),
+        "Q310916": ("Iamblichus", "(born c. 242 or c. 245; died c. 325)"),
+    }
+    for qid, (title, expected_suffix) in headings.items():
+        plan = PLAN[qid]
+        value = record(plan["expected"]["birth_year"], plan["expected"]["death_year"])
+        if qid == "Q59180":
+            value["wikidata"]["death_time"] = evidence(
+                -323, "year", qualifier_entity_ids={"P1480": "Q5727902"})
+        display = {side: {**decision, "qid": qid,
+                          "reviewed_at": "2026-12-27T00:00:00Z"}
+                   for side, decision in plan["display"].items()}
+        value["wikidata"].update(qid=qid, reviewed_life_date_display=display)
+        assert "{} {}".format(title, format_life_dates_for_production(value)["text"]) == title + " " + expected_suffix

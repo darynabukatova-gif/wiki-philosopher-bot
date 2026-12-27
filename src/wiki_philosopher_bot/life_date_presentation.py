@@ -110,12 +110,7 @@ def format_life_dates(record):
 
 
 def format_life_dates_for_production(record):
-    """Format a new normal-post record with reviewed display safeguards.
-
-    The override is an in-memory, QID-bound presentation decision.  It does not
-    alter the canonical record and is never used when dispatching a frozen
-    posting attempt.
-    """
+    """Format a new normal-post record with validated reviewed decisions."""
     candidate = record
     wikidata = record.get("wikidata", {}) if isinstance(record, dict) else {}
     qid = wikidata.get("qid")
@@ -123,7 +118,32 @@ def format_life_dates_for_production(record):
         candidate = dict(record)
         candidate["wikidata"] = dict(wikidata)
         candidate["wikidata"][DISPLAY_KEY] = REVIEWED_DISPLAY_OVERRIDES[qid]
-    return format_life_dates_coarse_disambiguated(candidate)
+    # Seed chronology with reviewed point/range anchors before applying the
+    # side-specific decisions.  This prevents an obsolete legacy year on the
+    # untouched side from suppressing a valid reviewed display (for example
+    # William Dudgeon's reviewed birth alternatives versus death 1743).
+    seed = dict(candidate)
+    seed_wd = dict(candidate.get("wikidata", {}))
+    overrides = seed_wd.get(DISPLAY_KEY)
+    if isinstance(overrides, dict) and not validate_display_overrides(seed_wd):
+        for side in ("birth", "death"):
+            decision = overrides.get(side)
+            if not isinstance(decision, dict):
+                continue
+            action = decision.get("action")
+            if action in ("point", "approximate_point", "century_label"):
+                seed_wd[side + "_year"] = decision.get("value")
+            elif action == "alternative_years":
+                values = decision.get("values")
+                if isinstance(values, list) and values:
+                    seed_wd[side + "_year"] = values[0]
+            elif action == "bounded_range":
+                bounds = decision.get("bounds", {})
+                if isinstance(bounds, dict) and isinstance(bounds.get("earliest"), int):
+                    seed_wd[side + "_year"] = bounds["earliest"]
+        seed["wikidata"] = seed_wd
+    base = format_life_dates_coarse_disambiguated(seed)
+    return _apply_reviewed_display_actions(candidate, base)
 
 
 def _format_bound(year, suffix=""):
@@ -256,7 +276,8 @@ def format_reviewed_life_date_decision(decision):
         values = decision.get("values")
         if not isinstance(values, list) or len(values) < 2 or not all(_valid_year(v) for v in values):
             return None
-        formatted = ["c. " + format_life_year(value) for value in values]
+        approximate = decision.get("approximate", True)
+        formatted = [("c. " if approximate else "") + format_life_year(value) for value in values]
         return " or ".join(formatted)
     return None
 
@@ -278,11 +299,9 @@ def format_reviewed_activity(record):
     return {"text": text, "displayable": True, "source": "reviewed_activity"}
 
 
-def format_life_dates_experimental(record):
-    """Apply reviewed experimental actions without changing production output."""
-    # Start with the exact production policy, including its existing reviewed
-    # QID-bound safeguards. New actions are layered on only for audit/preview.
-    result = format_life_dates_for_production(record)
+def _apply_reviewed_display_actions(record, base):
+    """Apply persisted, validated display actions to a base life-date result."""
+    result = base
     wikidata = record.get("wikidata", {}) if isinstance(record, dict) else {}
     overrides = wikidata.get(DISPLAY_KEY)
     valid_overrides = isinstance(overrides, dict) and not validate_display_overrides(wikidata)
@@ -324,3 +343,13 @@ def format_life_dates_experimental(record):
     result["text"] = text
     result["activity"] = format_reviewed_activity(record)
     return result
+
+
+def format_life_dates_experimental(record):
+    """Compatibility alias for the reviewed-action formatter.
+
+    Phase 10B.4a promotes the previously experimental actions to production for
+    newly prepared messages. Existing records without metadata retain the same
+    base result.
+    """
+    return format_life_dates_for_production(record)

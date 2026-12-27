@@ -210,6 +210,16 @@ def test_format_philosopher_message_reads_summary_and_years_from_canonical_entry
     assert "https://en.wikipedia.org/wiki/Ada_Lovelace" in message
 
 
+def test_new_reviewed_activity_annotation_is_separate_from_lifespan_heading():
+    philosopher = make_empty_database_entry("Gao You")
+    philosopher["wikidata"].update(qid="Q5521657", birth_year=205, death_year=212)
+    decision = {"action": "suppress", "qid": "Q5521657", "reason": "activity", "source_urls": ["https://example.org"], "reviewed_at": "2026-12-26T00:00:00Z"}
+    philosopher["wikidata"]["reviewed_life_date_display"] = {"birth": decision, "death": dict(decision)}
+    philosopher["wikidata"]["reviewed_life_date_activity"] = {"action": "floruit", "qid": "Q5521657", "reason": "activity", "source_urls": ["https://example.org"], "reviewed_at": "2026-12-26T00:00:00Z", "period": {"earliest": 205, "latest": 212}}
+    message = presentation.prepare_philosopher_message(philosopher, None).message_text
+    assert "<b>Gao You (active c. 205–212)</b>" in message
+
+
 @pytest.mark.parametrize(
     ("birth", "death", "expected"),
     [

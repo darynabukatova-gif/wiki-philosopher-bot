@@ -115,7 +115,12 @@ def validate_display_overrides(wd):
             "bounded_range": {"bounds"}, "alternative_years": {"values"},
             "century_label": {"value", "label"},
         }[action]
-        if set(decision) != base | expected_extra:
+        allowed_keys = [base | expected_extra]
+        if action == "alternative_years":
+            # Older records omit this flag and retain the original
+            # approximate-alternatives behavior.
+            allowed_keys.append(base | expected_extra | {"approximate"})
+        if set(decision) not in allowed_keys:
             errors.append(label + ": invalid action-specific keys")
             continue
         if decision["qid"] != qid or not isinstance(qid, str) or not qid.startswith("Q") or not qid[1:].isdigit():
@@ -151,6 +156,8 @@ def validate_display_overrides(wd):
                     or not all(is_int(value) for value in values)
                     or len(set(values)) != len(values)):
                 errors.append(label + ": values must contain at least two distinct signed integer years")
+            if "approximate" in decision and type(decision["approximate"]) is not bool:
+                errors.append(label + ": approximate must be a boolean")
     return errors
 
 
