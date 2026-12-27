@@ -164,6 +164,24 @@ class PortraitResolver:
         return result
 
 
+def validate_portrait_image(data, mime):
+    """Verify the encoded format, dimensions and decodability of photo bytes."""
+    if mime not in ("image/jpeg", "image/png"):
+        raise ValueError("unsupported portrait media type")
+    with warnings.catch_warnings():
+        warnings.simplefilter('error', Image.DecompressionBombWarning)
+        with Image.open(io.BytesIO(data)) as image:
+            width,height = image.size
+            if width+height > 10000 or min(width,height)<=0 or max(width,height)/min(width,height)>20:
+                raise ValueError('invalid dimensions')
+            if Image.MIME.get(image.format) != mime:
+                raise ValueError('MIME mismatch')
+            image.verify()
+        with Image.open(io.BytesIO(data)) as image:
+            image.load()
+    return width, height
+
+
 def download_portrait(metadata, cache_folder, session=None, limiter=None, max_bytes=5_000_000):
     """Download once into an explicit content-addressed cache; no HTTP redirects.
 
@@ -188,15 +206,7 @@ def download_portrait(metadata, cache_folder, session=None, limiter=None, max_by
             data.extend(chunk)
             if len(data) > max_bytes:
                 raise ValueError('download too large')
-    with warnings.catch_warnings():
-        warnings.simplefilter('error', Image.DecompressionBombWarning)
-        with Image.open(io.BytesIO(data)) as image:
-            width,height = image.size
-            if width+height > 10000 or min(width,height)<=0 or max(width,height)/min(width,height)>20:
-                raise ValueError('invalid dimensions')
-            if Image.MIME.get(image.format) != mime:
-                raise ValueError('MIME mismatch')
-            image.verify()
+    width, height = validate_portrait_image(data, mime)
     digest = hashlib.sha256(data).hexdigest()
     folder = Path(cache_folder); folder.mkdir(parents=True,exist_ok=True)
     path = folder / (digest + ('.jpg' if mime=='image/jpeg' else '.png'))

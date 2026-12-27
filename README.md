@@ -464,3 +464,32 @@ and a short run-local TTL cache; download failures are surfaced to callers for
 bounded preparation retries, never publication retries. Availability describes
 metadata eligibility; successful download and asset integrity must also be checked
 before any future media publication. Current production posts remain text only.
+
+### Experimental portrait post preview (Phase 11C.1)
+
+```bash
+wiki-philosopher-preview-portrait-post --data-folder /path/to/private-data \
+  --title 'Hannah Arendt' > /tmp/arendt-preview.json
+```
+
+The command reads one accepted record by exact title, uses a deterministic cached
+quote for the preview, and reports current normal posting eligibility separately.
+It prints the exact proposed payload as JSON and lists any validated asset in
+its temporary directory under `/tmp`. The destination is a logical preview label.
+The JSON is a preview manifest and carries no posting-attempt ID or delivery state.
+
+A photo uses the entire normal post plus escaped creator, supplied credit, license
+and file-page links. The caption check uses a narrow Telegram HTML subset and a
+conservative limit of 1,024 UTF-16 units after parsing markup. Retrieval failure,
+invalid media and caption overflow produce the exact normal text payload.
+See the [Telegram Bot API](https://core.telegram.org/bots/api#sendphoto) and its
+[formatting options](https://core.telegram.org/bots/api#formatting-options).
+
+The versioned preview manifest binds mode, destination label, quote fingerprint,
+exact HTML, portrait provenance and media identity in its fingerprint. Photo
+verification checks the JPEG or PNG bytes, hash, byte count and dimensions.
+Future dispatch must use the exact verified bytes and a durable destination
+binding. A delivery with an uncertain outcome requires reconciliation before
+any replacement attempt. The preparation fallback is only for failures before
+dispatch. Existing production entry points and frozen attempts keep their
+current contracts.
