@@ -548,3 +548,23 @@ credit, caption and destination. Use a private test channel and explicit manual
 workflow opt-in for one photo, inspect its Telegram message ID and both Git
 checkpoints, and exercise an ambiguous mock response before enabling scheduling.
 Keep the feature variable false until those checks and a rollback drill pass.
+
+### Experimental memorial policy preview (Phase 11D.1)
+
+`wiki-philosopher-preview-memorial --data-folder /path/to/private-data --title 'Exact title'`
+reads one stored record and prints an eligibility decision and exact proposed
+text/photo preview. It never writes a publication event or sends a Telegram
+request. Photo bytes, when selected, are kept in a temporary `/tmp` preview
+folder. Use `--no-portrait` for a deterministic text-only preview.
+
+The initial memorial freshness window is 30 UTC civil days, inclusive from the
+death date through today. This is separate from the recent-death monitor's
+seven-year discovery window: monitor discovery or a private alert does not
+authorize a public memorial. Preview eligibility requires an accepted
+philosopher, verified QID, retained, internally consistent Gregorian P570
+evidence with day precision, and a reviewed exact death-date decision with
+source URLs. Future, stale, coarse, malformed, unreviewed, or conflicting dates
+are held. One QID-bound event identity is proposed per person, independent
+of the date, so corrections require review and cannot silently create a second
+memorial. This formatter is experimental and has no persistent memorial outbox
+or dispatch path.
