@@ -77,6 +77,8 @@ jobs:
       - id: prepare
         name: Prepare one pending posting attempt without Telegram
         env:
+          ENABLE_NORMAL_PHOTO_POSTS: ${{ vars.ENABLE_NORMAL_PHOTO_POSTS || 'false' }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
           # Scheduled events deliberately receive an empty title and keep the
           # existing random-selection behavior.
           REQUESTED_TITLE: ${{ github.event_name == 'workflow_dispatch' && inputs.title || '' }}
@@ -118,15 +120,55 @@ jobs:
         run: |
           set -euo pipefail
           cp -- data/database.jsonl private-data/database.jsonl
+          if [[ -d data/normal-post-media ]]; then
+            test ! -L private-data/normal-post-media
+            mkdir -p private-data/normal-post-media
+            cp -a -- data/normal-post-media/. private-data/normal-post-media/
+          fi
+
+      - name: Verify the pending private checkpoint
+        env:
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          ATTEMPT_ID: ${{ steps.prepare.outputs.attempt_id }}
+        run: |
+          set -euo pipefail
+          python - <<'PY'
+          import os
+          from wiki_philosopher_bot.cache import load_database
+          from wiki_philosopher_bot.normal_photo_attempt import verify_photo_bundle
+
+          database = load_database("database.jsonl", "private-data")
+          matches = [attempt for entry in database.values()
+                     for attempt in entry.get("posting", {}).get("attempts", [])
+                     if attempt.get("attempt_id") == os.environ["ATTEMPT_ID"]]
+          if len(matches) != 1 or matches[0].get("state") != "pending":
+              raise SystemExit("Pending checkpoint must contain exactly one matching attempt")
+          if "photo" in matches[0]:
+              verify_photo_bundle(matches[0], "private-data/normal-post-media",
+                                  os.environ.get("TELEGRAM_CHAT_ID"))
+          PY
 
       - name: Commit and push pending database checkpoint
         run: |
           set -euo pipefail
           git -C private-data diff --cached --quiet
           git -C private-data add -- database.jsonl
+          if [[ -d private-data/normal-post-media ]]; then
+            git -C private-data add -- normal-post-media
+          fi
           staged_files="$(git -C private-data diff --cached --name-only)"
-          if [[ "${staged_files}" != "database.jsonl" ]]; then
-            echo "::error::Refusing to commit anything other than database.jsonl."
+          if ! STAGED_FILES="${staged_files}" ATTEMPT_ID="${{ steps.prepare.outputs.attempt_id }}" python - <<'PY'
+          import os
+          paths = os.environ["STAGED_FILES"].splitlines()
+          identifier = os.environ["ATTEMPT_ID"]
+          if "database.jsonl" not in paths or any(
+              path != "database.jsonl" and not path.startswith("normal-post-media/" + identifier + "/")
+              for path in paths
+          ):
+              raise SystemExit(1)
+          PY
+          then
+            echo "::error::Pending checkpoint includes files outside the attempt's media bundle."
             exit 1
           fi
           if git -C private-data diff --cached --quiet; then
@@ -144,6 +186,11 @@ jobs:
           ATTEMPT_ID: ${{ steps.prepare.outputs.attempt_id }}
         run: |
           set -uo pipefail
+          if [[ -d "private-data/normal-post-media/${ATTEMPT_ID}" ]]; then
+            test ! -L "private-data/normal-post-media/${ATTEMPT_ID}"
+            mkdir -p data/normal-post-media
+            cp -a -- "private-data/normal-post-media/${ATTEMPT_ID}" data/normal-post-media/
+          fi
           output_path="${RUNNER_TEMP}/dispatch-post-output.txt"
           set +e
           wiki-philosopher-dispatch-post --attempt-id "${ATTEMPT_ID}" > "${output_path}" 2>&1

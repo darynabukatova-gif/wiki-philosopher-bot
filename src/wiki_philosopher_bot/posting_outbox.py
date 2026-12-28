@@ -1,8 +1,12 @@
 """Two-phase durable posting-attempt primitives without deployment coupling."""
 
 from dataclasses import asdict, dataclass
+from copy import deepcopy
 from datetime import datetime, timezone
 import time
+import tempfile
+import uuid
+from pathlib import Path
 
 import requests
 
@@ -17,17 +21,26 @@ from wiki_philosopher_bot.database_schema import (
     message_fingerprint,
     posting_attempt_by_id,
     sanitize_posting_attempt_resolution_note,
+    validate_posting_attempt,
 )
 from wiki_philosopher_bot.presentation import (
     prepare_philosopher_message,
     select_quote_for_post,
 )
+from wiki_philosopher_bot.normal_photo_attempt import (
+    destination_fingerprint, freeze_photo_bundle, photo_bundle_path,
+    verify_photo_bundle,
+)
+from wiki_philosopher_bot.portrait_post_preview import prepare_portrait_post_preview
+from wiki_philosopher_bot.portraits import PortraitResolver
+from wiki_philosopher_bot.config import get_telegram_photo_settings
 from wiki_philosopher_bot.telegram_bot import (
     TELEGRAM_OUTCOME_CONFIRMED_SUCCESS,
     TELEGRAM_OUTCOME_DEFINITE_FAILURE,
     TELEGRAM_OUTCOME_DEFINITE_REJECTION,
     TelegramResult,
     send_message,
+    send_photo_to_chat,
 )
 from wiki_philosopher_bot.utils import (
     get_random_philosopher,
@@ -99,6 +112,11 @@ def prepare_posting_attempt(
     title=None,
     attempt_id=None,
     now=None,
+    photo_enabled=False,
+    photo_chat_id=None,
+    photo_media_root=None,
+    portrait_resolver=None,
+    photo_download=None,
 ):
     """Select and durably persist one pending attempt without calling Telegram."""
     unresolved = quarantined_posting_titles(database)
@@ -220,12 +238,43 @@ def prepare_posting_attempt(
             error_summary="The required summary-first message could not fit Telegram's text limit.",
             **diagnostic_kwargs,
         )
+    photo_payload = None
+    prepared_attempt_id = attempt_id or str(uuid.uuid4())
+    if photo_enabled:
+        if not photo_chat_id:
+            return PostingOperationResult(
+                phase="prepare", ok=False, title=title,
+                error_kind="missing_configuration",
+                error_summary="Normal photo destination is unavailable.",
+                **diagnostic_kwargs,
+            )
+        media_root = Path(photo_media_root or Path(data_folder) / "normal-post-media")
+        try:
+            with tempfile.TemporaryDirectory(prefix="normal-photo-preview-") as temporary:
+                preview = prepare_portrait_post_preview(
+                    philosopher, prepared.selected_quote,
+                    portrait_resolver or PortraitResolver(limiter=limiter),
+                    temporary,
+                    destination=destination_fingerprint(photo_chat_id),
+                    **({"download": photo_download} if photo_download else {}),
+                )
+                if preview["payload"]["mode"] == "photo":
+                    freeze_photo_bundle(preview, temporary, media_root, prepared_attempt_id)
+                    photo_payload = preview["payload"]
+        except (OSError, ValueError, KeyError) as error:
+            return PostingOperationResult(
+                phase="prepare", ok=False, title=title,
+                error_kind="persistence_error",
+                error_summary="Photo bundle could not be verified and persisted.",
+                **diagnostic_kwargs,
+            )
     attempt = make_pending_posting_attempt(
         title,
         prepared.selected_quote,
-        prepared.message_text,
-        attempt_id=attempt_id,
+        photo_payload["caption_html"] if photo_payload else prepared.message_text,
+        attempt_id=prepared_attempt_id,
         now=_now_utc(now),
+        photo=photo_payload,
     )
     try:
         append_posting_attempt(
@@ -270,6 +319,40 @@ def _find_attempt(database, attempt_id):
     return matches
 
 
+def prepare_authorized_photo_retry(database, title, old_attempt_id,
+                                   persistence_lock, data_folder, filename,
+                                   chat_id, media_root=None, new_attempt_id=None, now=None):
+    """Freeze an explicitly authorized retry from the original photo bytes."""
+    entry = database.get(title)
+    if not isinstance(entry, dict) or entry.get("posting", {}).get("has_been_posted"):
+        raise ValueError("retry requires an unposted canonical title")
+    previous = latest_posting_attempt(entry)
+    if (previous is None or previous.get("attempt_id") != old_attempt_id
+            or previous.get("state") != "cancelled" or "photo" not in previous
+            or "[retry authorized after failed:" not in (previous.get("resolution_note") or "")):
+        raise ValueError("retry requires the latest explicitly authorized failed photo")
+    root = Path(media_root or Path(data_folder) / "normal-post-media")
+    verify_photo_bundle(previous, root, chat_id)
+    identifier = new_attempt_id or str(uuid.uuid4())
+    photo_bundle_path(root, identifier)
+    if any(item.get("photo_retry_of") == old_attempt_id for item in entry["posting"].get("attempts", [])):
+        raise ValueError("photo retry already exists")
+    source = photo_bundle_path(root, old_attempt_id)
+    freeze_photo_bundle({"payload": previous["photo"]}, source, root, identifier)
+    attempt = deepcopy(previous)
+    stamp = _now_utc(now).strftime("%Y-%m-%dT%H:%M:%SZ")
+    attempt.update(attempt_id=identifier, created_at=stamp, state="pending",
+                   state_changed_at=stamp, telegram_message_id=None,
+                   error_kind=None, error_summary=None, resolution_note=None,
+                   photo_retry_of=old_attempt_id)
+    errors = validate_posting_attempt(attempt)
+    if errors:
+        raise ValueError("; ".join(errors))
+    append_posting_attempt(database, title, attempt, filename, data_folder, persistence_lock)
+    return PostingOperationResult(phase="prepare", ok=True, attempt_id=identifier,
+                                  title=title, ending_state="pending", persistence_succeeded=True)
+
+
 def show_posting_attempt(database, attempt_id, include_message=False):
     """Return safe read-only attempt data for one exact globally unique ID."""
     matches = _find_attempt(database, attempt_id)
@@ -292,6 +375,13 @@ def show_posting_attempt(database, attempt_id, include_message=False):
         "resolution_note": attempt["resolution_note"],
         "has_been_posted": entry["posting"]["has_been_posted"],
     }
+    if "photo" in attempt:
+        view["publication_mode"] = "photo"
+        view["media_sha256"] = attempt["photo"]["media"]["sha256"]
+        view["destination_sha256"] = attempt["photo"]["destination"]
+        view["photo_retry_of"] = attempt.get("photo_retry_of")
+    else:
+        view["publication_mode"] = "text"
     if include_message:
         view["message_text"] = attempt["message_text"]
     return view
@@ -480,6 +570,9 @@ def dispatch_posting_attempt(
     filename,
     send=send_message,
     now=None,
+    photo_media_root=None,
+    send_photo=send_photo_to_chat,
+    photo_settings=None,
 ):
     """Send exactly one stored pending payload and persist its terminal state."""
     if not isinstance(attempt_id, str) or not attempt_id:
@@ -499,10 +592,27 @@ def dispatch_posting_attempt(
     except (KeyError, ValueError):
         return _dispatch_error_result(attempt_id, title, "Stored message payload is invalid.")
 
+    photo_bytes = None
+    if "photo" in attempt:
+        photo_url, photo_chat_id = photo_settings if photo_settings is not None else get_telegram_photo_settings()
+        try:
+            photo_bytes = verify_photo_bundle(
+                attempt, photo_media_root or Path(data_folder) / "normal-post-media",
+                photo_chat_id,
+            )
+        except (OSError, ValueError, KeyError) as error:
+            return _dispatch_error_result(attempt_id, title, "Frozen photo bundle or destination verification failed.")
+
     # One call only.  No retry is permitted here because a transport failure
     # can leave Telegram delivery ambiguous.
     try:
-        telegram_result = send(attempt["message_text"])
+        if photo_bytes is None:
+            telegram_result = send(attempt["message_text"])
+        else:
+            telegram_result = send_photo(
+                photo_bytes, attempt["photo"]["media"]["filename"],
+                attempt["message_text"], photo_url, photo_chat_id,
+            )
     except requests.RequestException:
         telegram_result = TelegramResult(
             ok=False,

@@ -493,3 +493,58 @@ binding. A delivery with an uncertain outcome requires reconciliation before
 any replacement attempt. The preparation fallback is only for failures before
 dispatch. Existing production entry points and frozen attempts keep their
 current contracts.
+
+### Normal philosopher photo attempts (Phase 11C.2)
+
+New photo preparation is disabled unless `ENABLE_NORMAL_PHOTO_POSTS=true` is set.
+The scheduled/manual normal-post workflow reads that repository variable and
+uses `TELEGRAM_CHAT_ID` to bind a new photo attempt to its intended channel.
+Existing text attempts keep their historical fields and message fingerprints.
+The normal-post CLI still uses the existing text path when the setting is absent
+or false. Turning the setting off later does not convert an already frozen photo
+attempt. The dispatcher verifies that attempt's destination and image regardless
+of the current preparation setting.
+
+When enabled, preparation selects one eligible philosopher and one cached quote
+through the normal policy. A usable portrait creates a complete caption using
+that same normal text plus the creator, credit, license and Commons page.
+Missing, ambiguous, invalid, unavailable or oversized portraits produce the
+normal text attempt before any Telegram request. The pending photo attempt
+contains the exact caption, HTML mode, quote fingerprint, portrait provenance,
+destination SHA-256, media SHA-256, MIME, dimensions and a versioned publication
+fingerprint. The chat ID digest binds the destination without storing the chat ID
+or token. This digest is an identifier, not a secret. The photo sender uses one
+`sendPhoto` request with the exact frozen bytes and caption.
+
+Photo bytes live at `normal-post-media/<attempt UUID>/<SHA-256>.jpg` (or `.png`)
+under the data folder. The workflow copies the bundle into the private data
+checkout, verifies its bytes and destination there, then commits the bundle and
+pending database attempt in one Git checkpoint before dispatch. A fresh runner
+can copy that directory back and dispatch the frozen attempt after verification.
+The terminal database state is pushed after the Telegram call. A failed terminal
+write or push requires manual reconciliation. The workflow must never be
+rerun to resend a pending attempt whose delivery may be uncertain.
+
+The existing `wiki-philosopher-reconcile-post` command records externally
+verified delivery, cancels a definitely unsent attempt, or authorizes a retry
+after definite rejection. `wiki-philosopher-prepare-photo-retry` copies the
+original caption, attribution, destination and bytes into a new pending attempt
+only after the failed photo attempt was explicitly authorized for retry. The
+operator must checkpoint that new attempt and its media directory before
+sending it. Unknown delivery cannot be retried automatically.
+
+Retain all media referenced by pending, failed or unknown attempts and by any
+attempt awaiting reconciliation. Do not remove media during routine retention
+jobs. A future cleanup command may remove an unreferenced orphan only after
+scanning the authoritative database and a separate durable checkpoint. Terminal
+sent and cancelled bundles may be archived under an explicit retention policy
+while preserving their manifest and provenance. The existing workflow performs
+no media deletion.
+
+For controlled Phase 11C.3 testing, first run a disposable database and mocked
+Telegram transport through preparation, private Git checkpoint, fresh checkout,
+dispatch and reconciliation. Then preview one selected title and verify license,
+credit, caption and destination. Use a private test channel and explicit manual
+workflow opt-in for one photo, inspect its Telegram message ID and both Git
+checkpoints, and exercise an ambiguous mock response before enabling scheduling.
+Keep the feature variable false until those checks and a rollback drill pass.

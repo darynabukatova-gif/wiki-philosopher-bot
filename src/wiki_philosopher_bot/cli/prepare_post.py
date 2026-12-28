@@ -11,6 +11,8 @@ from wiki_philosopher_bot.config import (
     MAX_QUOTES,
     POSTING_ATTEMPT_REPORT_FOLDER,
     RATE_LIMIT,
+    get_telegram_photo_settings,
+    normal_photo_preparation_enabled,
 )
 from wiki_philosopher_bot.main import make_initial_stats
 from wiki_philosopher_bot.posting_outbox import prepare_posting_attempt
@@ -53,6 +55,8 @@ def main(argv=None):
         max_quotes=MAX_QUOTES,
         limiter=RateLimiter(RATE_LIMIT),
         title=args.title,
+        photo_enabled=normal_photo_preparation_enabled(),
+        photo_chat_id=(get_telegram_photo_settings()[1] if normal_photo_preparation_enabled() else None),
     )
     report = build_posting_phase_report(result, started_at, time.time())
     try:

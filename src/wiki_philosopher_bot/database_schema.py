@@ -333,6 +333,15 @@ def _validate_posting_attempt(attempt) -> List[str]:
     if state == "cancelled" and not resolution_note:
         errors.append("posting.attempts.cancelled requires resolution_note")
 
+    if "photo" in attempt:
+        from wiki_philosopher_bot.normal_photo_attempt import validate_photo_attempt
+        errors.extend(validate_photo_attempt(attempt))
+    if "photo_retry_of" in attempt and (
+            "photo" not in attempt
+            or not isinstance(attempt["photo_retry_of"], str)
+            or attempt["photo_retry_of"] == attempt.get("attempt_id")):
+        errors.append("posting.attempts.photo_retry_of must identify another photo attempt")
+
     return errors
 
 
@@ -347,6 +356,7 @@ def make_pending_posting_attempt(
     message_text,
     attempt_id=None,
     now=None,
+    photo=None,
 ):
     """Construct, but do not persist, one validated pending posting attempt."""
     if not isinstance(title, str) or not title.strip():
@@ -370,6 +380,8 @@ def make_pending_posting_attempt(
         "error_summary": None,
         "resolution_note": None,
     }
+    if photo is not None:
+        attempt["photo"] = deepcopy(photo)
     errors = validate_posting_attempt(attempt)
     if errors:
         raise ValueError("\n".join(errors))

@@ -21,6 +21,18 @@ def get_telegram_settings():
     return telegram_url, chat_id
 
 
+def get_telegram_photo_settings():
+    """Return the normal channel photo endpoint and destination."""
+    token = os.getenv("TELEGRAM_TOKEN")
+    chat_id = os.getenv("TELEGRAM_CHAT_ID")
+    url = "https://api.telegram.org/bot{}/sendPhoto".format(token) if token else None
+    return url, chat_id
+
+
+def normal_photo_preparation_enabled():
+    return os.getenv("ENABLE_NORMAL_PHOTO_POSTS", "").lower() in ("1", "true", "yes")
+
+
 
 def get_telegram_media_group_settings():
     """Return the public-channel Telegram media-group destination."""

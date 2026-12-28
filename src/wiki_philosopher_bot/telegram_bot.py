@@ -118,6 +118,34 @@ def send_message_to_chat(text, telegram_url, chat_id, post=None):
     )
 
 
+def send_photo_to_chat(photo_bytes, filename, caption_html, telegram_url, chat_id, post=None):
+    """Send one frozen photo and HTML caption in a single request."""
+    if post is None:
+        post = requests.post
+    if not telegram_url or not chat_id:
+        return TelegramResult(False, None, "missing_configuration", TELEGRAM_OUTCOME_DEFINITE_FAILURE)
+    try:
+        response = post(
+            telegram_url,
+            data={"chat_id": chat_id, "caption": caption_html, "parse_mode": "HTML"},
+            files={"photo": (filename, photo_bytes)},
+            timeout=REQUEST_TIMEOUT,
+        )
+        response.raise_for_status()
+        payload = response.json()
+    except (requests.RequestException, ValueError):
+        return TelegramResult(False, None, "request_exception", TELEGRAM_OUTCOME_AMBIGUOUS)
+    if not isinstance(payload, dict):
+        return TelegramResult(False, None, "invalid_response", TELEGRAM_OUTCOME_AMBIGUOUS)
+    if payload.get("ok") is not True:
+        return TelegramResult(False, payload, "telegram_error", TELEGRAM_OUTCOME_DEFINITE_REJECTION)
+    result = payload.get("result")
+    message_id = result.get("message_id") if isinstance(result, dict) else None
+    if not isinstance(message_id, int) or isinstance(message_id, bool) or message_id <= 0:
+        return TelegramResult(True, payload, "invalid_response", TELEGRAM_OUTCOME_AMBIGUOUS)
+    return TelegramResult(True, payload, None, TELEGRAM_OUTCOME_CONFIRMED_SUCCESS, message_id)
+
+
 def send_media_group_to_chat(media, caption_html, telegram_url, chat_id, post=None):
     """Send one exact photo media group in one HTTP request."""
     if post is None:
