@@ -27,6 +27,7 @@ dev = [
 wiki-philosopher-preview-portraits = "wiki_philosopher_bot.cli.preview_portraits:main"
 wiki-philosopher-preview-portrait-post = "wiki_philosopher_bot.cli.preview_portrait_post:main"
 wiki-philosopher-preview-memorial = "wiki_philosopher_bot.cli.preview_memorial:main"
+wiki-philosopher-memorial = "wiki_philosopher_bot.cli.memorial_publication:main"
 wiki-philosopher-bot = "wiki_philosopher_bot.main:main"
 wiki-philosopher-analyze = "wiki_philosopher_bot.cli.analyze_database:main"
 wiki-philosopher-backup = "wiki_philosopher_bot.cli.backup_database:main"

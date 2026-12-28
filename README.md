@@ -568,3 +568,49 @@ are held. One QID-bound event identity is proposed per person, independent
 of the date, so corrections require review and cannot silently create a second
 memorial. This formatter is experimental and has no persistent memorial outbox
 or dispatch path.
+
+### Manual durable memorial outbox (Phase 11D.2)
+
+Use one dedicated SQLite file as the current memorial store. The database passed
+as `--data-folder` is read only. Use a fresh, stable snapshot for dispatch and
+coordinate the review and dispatch with any canonical writer. Normal posts,
+private recent-death alerts and reports have their own publication state.
+
+Set `MEMORIAL_TELEGRAM_CHAT_ID` in the local environment to the reviewed numeric
+destination. For a controlled test, use a verified private chat, a disposable
+database with a clearly labelled hypothetical recent death, and a disposable
+store. The CLI can also be run with
+`python -m wiki_philosopher_bot.cli.memorial_publication`.
+
+| Action | Arguments and result |
+| --- | --- |
+| `review` | `--qid Q… --data-folder SNAPSHOT`. Prints the eligibility decision, evidence, destination digest, review timestamp and authorization digest. Review the evidence and destination before approving. |
+| `prepare` | Add `--store STORE --reviewed-at TIMESTAMP --confirm REVIEW_DIGEST`. Freezes a pending text or photo and prints its manifest and dispatch confirmation. |
+| `inspect` | `--qid Q… --store STORE`. Verifies the stored payload and media and prints state and history. |
+| `dispatch` | `--qid Q… --store STORE --data-folder SNAPSHOT --confirm MANIFEST_DIGEST`. Requires `TELEGRAM_TOKEN` and an explicit `ENABLE_MANUAL_MEMORIAL_DISPATCH=true` in the command environment. |
+| `mark-sent`, `cancel`, `retry` | `--qid Q… --store STORE --confirm MANIFEST_DIGEST --note NOTE`. Marking sent also requires `--message-id ID` verified in the destination. |
+
+Authorization lasts 24 hours from the review timestamp. Dispatch rechecks the
+current eligibility, evidence and destination and requires confirmation of the
+exact frozen manifest. Corrected evidence blocks the frozen attempt. The stable
+event ID and numeric destination digest form the permanent unique key, including
+after cancellation. A correction that requires changing the frozen payload needs
+operator review and an amendment mechanism in a later phase.
+
+The pending transaction contains the manifest and optional image bytes. Dispatch
+verifies both and commits `unknown` before it calls Telegram. A confirmed
+response moves to `sent` or `failed`. An interrupted call, ambiguous reply, or
+failed terminal checkpoint leaves `unknown` for manual reconciliation. Inspect
+the destination before reconciling. Retry is explicit, available only from
+definite failure, and still subject to the original authorization and freshness
+window. Text fallback happens during preparation.
+
+Retain the entire store, including media and terminal rows. For a runner
+handoff, close all connections, verify the SQLite file is quiescent, move the
+latest store to the new runner, and retire the old writable copy. Never dispatch
+from a backup or from two copies. SQLite and the local advisory lock serialize
+writers sharing a store on one host. The existing Actions concurrency group
+serializes production writers in that repository. A later workflow needs both
+that group and a durable handoff for the latest memorial store, including the
+pre-send uncertainty checkpoint. This phase installs no workflow or production
+opt-in.
