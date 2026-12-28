@@ -147,3 +147,26 @@ def test_commons_license_url_without_trailing_slash(responses):
     result=resolver(responses).resolve('Q1')
     assert result['status']=='available'
     assert result['selected']['license_id']=='CC-BY-SA-4.0'
+
+
+@pytest.mark.parametrize('kind', ['by', 'by-sa'])
+@pytest.mark.parametrize('suffix', ['', '/'])
+def test_unported_30_license_keeps_identity_and_attribution_gates(responses, kind, suffix):
+    info = responses[1]['query']['pages']['12']['imageinfo'][0]
+    info['extmetadata']['LicenseUrl']['value'] = 'https://creativecommons.org/licenses/{}/3.0{}'.format(kind, suffix)
+    result = resolver(copy.deepcopy(responses)).resolve('Q1')
+    assert result['status'] == 'available'
+    assert result['selected']['license_id'] == 'CC-{}-3.0'.format(kind.upper())
+    assert result['selected']['creator'] == 'Alice & Bob'
+    assert not validate_portrait(result, 'Q1')
+    responses[2]['entities']['M12']['claims']['P180'] = [claim({'id': 'Q2'})]
+    assert resolver(responses).resolve('Q1')['status'] == 'needs_review'
+
+
+def test_unsupported_ported_or_older_license_still_requires_review(responses):
+    info = responses[1]['query']['pages']['12']['imageinfo'][0]
+    for url in ('https://creativecommons.org/licenses/by-sa/3.0/us/',
+                'https://creativecommons.org/licenses/by-sa/2.5/'):
+        candidate = copy.deepcopy(responses)
+        candidate[1]['query']['pages']['12']['imageinfo'][0]['extmetadata']['LicenseUrl']['value'] = url
+        assert resolver(candidate).resolve('Q1')['status'] == 'needs_review'

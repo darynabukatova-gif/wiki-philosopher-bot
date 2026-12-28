@@ -2,6 +2,7 @@ from copy import deepcopy
 from datetime import date
 import hashlib
 
+import pytest
 from PIL import Image
 
 from wiki_philosopher_bot.memorial_preview import (
@@ -97,7 +98,10 @@ def test_memorial_text_escapes_title_summary_quote_and_keeps_source():
     text = format_memorial_text(entry, "2026-12-10", quote)
     assert "Ada &lt;Example&gt;" in text
     assert "A &amp; B" in text and "Work &lt;One&gt;" in text
-    assert "Died 10 December 2026" in text
+    assert text.startswith(
+        "<b>In memoriam</b>\n\n<b>Ada &lt;Example&gt; (1900–2026)</b>"
+        "\nDied: 10 December 2026\n\n"
+    )
     assert "Wikipedia article" in text and "Wikiquote" in text
 
 
@@ -125,6 +129,9 @@ def test_valid_portrait_preview_uses_shared_attribution_and_verified_payload(tmp
     eligibility = evaluate_memorial_eligibility(entry, today=date(2026, 12, 28))
     preview = prepare_memorial_preview(entry, eligibility, None, Resolver(portrait()), tmp_path, download=image_download)
     assert preview["mode"] == "photo"
+    assert preview["caption_html"] == (
+        format_memorial_text(entry, "2026-12-10") + "\n\n" + preview["attribution_html"]
+    )
     assert "A. Creator" in preview["attribution_html"]
     assert preview["payload"]["fingerprint"]
     media_path = tmp_path / preview["media"]["filename"]
@@ -137,12 +144,25 @@ def test_missing_portrait_and_overlong_caption_keep_complete_text(tmp_path):
     missing = {"qid": "Q12345", "status": "absent", "reason": "no P18 claim"}
     preview = prepare_memorial_preview(entry, eligibility, None, Resolver(missing), tmp_path)
     assert preview["mode"] == "text" and preview["fallback_reason"] == "no P18 claim"
-    assert "Died 10 December 2026" in preview["message_html"]
+    assert preview["message_html"] == format_memorial_text(entry, "2026-12-10")
     entry["summary"]["text"] = "x" * 1200
     overflow = prepare_memorial_preview(entry, eligibility, None, Resolver(portrait()), tmp_path, download=image_download)
     assert overflow["mode"] == "text"
     assert overflow["fallback_reason"] == "complete memorial caption exceeds Telegram's limit"
-    assert "x" * 1200 in overflow["message_html"]
+    assert overflow["message_html"] == format_memorial_text(entry, "2026-12-10")
+
+
+@pytest.mark.parametrize("metadata", [None, {"status": "available", "selected": [1]}])
+def test_malformed_portrait_metadata_keeps_full_text(tmp_path, metadata):
+    entry = record()
+    eligibility = evaluate_memorial_eligibility(entry, today=date(2026, 12, 28))
+    preview = prepare_memorial_preview(
+        entry, eligibility, None, Resolver(metadata), tmp_path,
+        download=lambda *_: pytest.fail("malformed metadata must never reach download"),
+    )
+    assert preview["mode"] == "text"
+    assert preview["fallback_reason"].startswith("invalid portrait metadata")
+    assert preview["message_html"] == format_memorial_text(entry, "2026-12-10")
 
 
 def test_download_failure_is_text_fallback_and_preview_does_not_mutate_record(tmp_path):

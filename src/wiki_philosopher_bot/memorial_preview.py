@@ -152,12 +152,11 @@ def format_memorial_text(entry, death_date, selected_quote=None):
     display_title = entry.get("display_title") or entry.get("title")
     if not isinstance(display_title, str) or not display_title:
         raise ValueError("memorial requires a display title")
-    life = format_life_dates_for_production(entry).get("text", "").strip("()")
-    date_line = "Died {}".format(_display_death_date(parsed.isoformat()))
-    date_part = "{}; {}".format(life, date_line) if life else date_line
-    heading = "<b>{} ({})</b>".format(escape(display_title), escape(date_part))
+    life = format_life_dates_for_production(entry).get("text", "")
+    heading = "<b>{}</b>".format(escape(" ".join(filter(None, (display_title, life)))))
+    date_line = "Died: {}".format(_display_death_date(parsed.isoformat()))
     summary = entry.get("summary", {}).get("text") or "No summary available."
-    lines = [heading, "", escape(summary)]
+    lines = ["<b>In memoriam</b>", "", heading, date_line, "", escape(summary)]
     if isinstance(selected_quote, dict) and isinstance(selected_quote.get("text"), str) and selected_quote["text"]:
         quote = escape(normalize_quote_text(selected_quote["text"]))
         lines.extend(("", "<i>{}</i>".format(quote)))
@@ -207,11 +206,18 @@ def prepare_memorial_preview(entry, eligibility, selected_quote, resolver, asset
 
     portrait = resolver.resolve(qid)
     result["portrait"] = deepcopy(portrait)
+    if not isinstance(portrait, dict):
+        result["fallback_reason"] = "invalid portrait metadata: expected an object"
+        freeze_text()
+        return result
     if portrait.get("status") != "available":
         result["fallback_reason"] = portrait.get("reason") or portrait.get("status")
         freeze_text()
         return result
-    errors = validate_portrait(portrait, qid)
+    try:
+        errors = validate_portrait(portrait, qid)
+    except (AttributeError, TypeError):
+        errors = ["malformed portrait fields"]
     if errors:
         result["fallback_reason"] = "invalid portrait metadata: " + "; ".join(errors)
         freeze_text()
