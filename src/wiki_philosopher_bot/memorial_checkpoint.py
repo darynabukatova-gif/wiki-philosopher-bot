@@ -19,7 +19,9 @@ class CheckpointError(RuntimeError):
     """The authoritative revision or snapshot could not be verified."""
 
 
-class MemorialCheckpoint:
+class MemorialCheckout:
+    """Verified private checkout with only read-only Git operations."""
+
     def __init__(self, repository):
         self.repository = Path(repository).resolve()
         if self.git("rev-parse", "--is-shallow-repository") != b"false":
@@ -31,7 +33,12 @@ class MemorialCheckpoint:
         self.verify_remote()
         self._check_store_history()
 
-    def git(self, *args, data=None, index=None):
+    def git(self, *args):
+        if args[0] not in {"rev-parse", "remote", "ls-remote", "ls-tree", "log", "show", "cat-file"}:
+            raise CheckpointError("unsupported read-only Git operation")
+        return self._run_git(*args)
+
+    def _run_git(self, *args, data=None, index=None):
         env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_NO_REPLACE_OBJECTS="1")
         if index is not None:
             env["GIT_INDEX_FILE"] = str(index)
@@ -70,6 +77,15 @@ class MemorialCheckpoint:
         if commits and not self.git("show", "-s", "--format=%s", commits[0]).startswith(
                 b"Checkpoint public memorial: "):
             raise CheckpointError("production memorial store was changed outside checkpointing")
+
+    def read_blob(self, path):
+        blob = self._blob(self.revision, path)
+        return self.git("cat-file", "blob", blob) if blob else None
+
+
+class MemorialCheckpoint(MemorialCheckout):
+    def git(self, *args, data=None, index=None):
+        return self._run_git(*args, data=data, index=index)
 
     @contextmanager
     def open(self, *, create=False):

@@ -668,3 +668,26 @@ an out-of-band Telegram send, is outside that guarantee. Treat an unexpected
 checkpoint or restore as a reconciliation incident. Full database snapshots
 also add binary history to the private repository, so monitor growth as
 memorial media accumulates.
+
+#### Read-only runner preflight (Phase 11D.5c.1)
+
+Once this workflow revision is available on GitHub, open the source repository
+and choose **Actions → Manual public memorial → Run workflow**. Select
+**Branch: main**, **action: preflight**, and **qid: Q355201**. Leave
+**authorize** unchecked and the confirmation, review timestamp, note, and
+message ID blank. Keep `ENABLE_PUBLIC_MEMORIAL_WORKFLOW` unset or false.
+Then select **Run workflow** when the operator approves this read-only run.
+
+Open the run and its **Run read-only runner preflight** step for the JSON
+diagnostics. The job uses the normal memorial checkout and secrets. It checks
+the committed private `main` snapshot, its database hash, Plantinga's reviewed
+record, the existing production outbox, and the bot via Telegram's read-only
+`getMe`, `getChat`, and `getChatMember`. A setup or checkout failure appears
+in its own failed step. The production operation step must be skipped.
+
+A preflight pass does not establish that a private checkpoint push will be
+accepted. Review the token grant and main branch rules separately. Any write
+probe requires separate approval. Use the same credential against a disposable
+private ref or repository with equivalent controls, verify a fast-forward
+checkpoint and rejection of a stale competing push, and treat actual production
+`main` write acceptance as unverified if those controls differ.

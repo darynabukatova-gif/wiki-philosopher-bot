@@ -5,7 +5,7 @@ on:
     inputs:
       action:
         type: choice
-        options: [review, prepare, inspect, dispatch, mark-sent, retry, cancel]
+        options: [preflight, review, prepare, inspect, dispatch, mark-sent, retry, cancel]
         required: true
       qid:
         description: Exact Wikidata QID
@@ -37,7 +37,7 @@ concurrency:
 
 jobs:
   memorial:
-    if: ${{ vars.ENABLE_PUBLIC_MEMORIAL_WORKFLOW == 'true' }}
+    if: ${{ inputs.action == 'preflight' || vars.ENABLE_PUBLIC_MEMORIAL_WORKFLOW == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -63,7 +63,20 @@ jobs:
         with:
           python-version: '3.11'
       - run: python -m pip install .
+      - name: Run read-only runner preflight
+        if: ${{ inputs.action == 'preflight' }}
+        env:
+          ENABLE_PUBLIC_MEMORIAL_WORKFLOW: ${{ vars.ENABLE_PUBLIC_MEMORIAL_WORKFLOW }}
+          DATA_REPOSITORY: ${{ vars.DATA_REPOSITORY }}
+          GH_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+          CHANNEL_TELEGRAM_CHAT_ID: ${{ secrets.CHANNEL_TELEGRAM_CHAT_ID }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          RECENT_DEATH_TELEGRAM_CHAT_ID: ${{ secrets.RECENT_DEATH_TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          QID: ${{ inputs.qid }}
+        run: python -m wiki_philosopher_bot.cli.memorial_runner_preflight --repository private-data "--qid=$QID"
       - name: Execute one authorized operation
+        if: ${{ inputs.action != 'preflight' && vars.ENABLE_PUBLIC_MEMORIAL_WORKFLOW == 'true' }}
         env:
           ENABLE_PUBLIC_MEMORIAL_WORKFLOW: ${{ vars.ENABLE_PUBLIC_MEMORIAL_WORKFLOW }}
           CHANNEL_TELEGRAM_CHAT_ID: ${{ secrets.CHANNEL_TELEGRAM_CHAT_ID }}
