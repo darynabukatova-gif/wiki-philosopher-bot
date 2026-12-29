@@ -811,10 +811,11 @@ def validate_database_entry(entry: dict) -> List[str]:
                 "summary.text must be a string or null"
             )
 
-        if summary.get("source") != "Wikipedia":
-            errors.append(
-                "summary.source must be 'Wikipedia'"
-            )
+        if summary.get("source") == "reviewed":
+            from wiki_philosopher_bot.reviewed_biography import validate_reviewed_biography
+            errors.extend(validate_reviewed_biography(summary, entry["wikidata"]))
+        elif summary.get("source") != "Wikipedia" or "review" in summary:
+            errors.append("summary.source must be 'Wikipedia' or a validated reviewed biography")
 
         fetched_at = summary.get("fetched_at")
 

@@ -284,7 +284,7 @@ def _fsync_directory(directory):
         os.close(directory_fd)
 
 
-def _rewrite_database_unlocked(database, filename, data_folder):
+def _rewrite_database_unlocked(database, filename, data_folder, *, expected_bytes=None):
     """Validate and atomically replace one canonical database snapshot."""
     expected_titles = _validate_database_mapping(database)
     serialized_bytes = serialize_database_entries(
@@ -320,6 +320,8 @@ def _rewrite_database_unlocked(database, filename, data_folder):
             expected_titles,
         )
 
+        if expected_bytes is not None and output_path.read_bytes() != expected_bytes:
+            raise ValueError("Concurrent canonical change before atomic replacement")
         os.replace(str(temp_path), str(output_path))
         temp_path = None
         _fsync_directory(output_directory)
@@ -490,6 +492,10 @@ def update_database_entry(
         from wiki_philosopher_bot.reviewed_life_dates import preserve_reviews
         if isinstance(updated_entry.get("wikidata"), dict):
             preserve_reviews(latest_entry["wikidata"], updated_entry["wikidata"])
+        if latest_entry["summary"].get("source") == "reviewed":
+            if updated_entry["wikidata"].get("qid") != latest_entry["wikidata"].get("qid"):
+                raise ValueError("Cannot transfer a reviewed biography to another identity")
+            updated_entry["summary"] = copy.deepcopy(latest_entry["summary"])
 
         if updated_entry.get("title") != title:
             raise ValueError("update_callback must not change entry title")

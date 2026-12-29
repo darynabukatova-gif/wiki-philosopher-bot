@@ -164,7 +164,7 @@ def summary_leading_life_year_range(entry):
     summary = entry.get("summary")
     if (
         not isinstance(summary, dict)
-        or summary.get("source") != "Wikipedia"
+        or summary.get("source") not in ("Wikipedia", "reviewed")
         or not isinstance(summary.get("text"), str)
         or not summary["text"]
     ):

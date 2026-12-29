@@ -154,7 +154,7 @@ def has_usable_posting_summary(entry):
     if not isinstance(entry, dict):
         return False
     summary = entry.get("summary")
-    if not isinstance(summary, dict) or summary.get("source") != "Wikipedia":
+    if not isinstance(summary, dict) or summary.get("source") not in ("Wikipedia", "reviewed"):
         return False
     text = summary.get("text")
     return (

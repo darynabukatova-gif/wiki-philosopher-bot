@@ -320,14 +320,21 @@ def collect_proposals(database, titles, *, limiter=None):
                   "death_time": evidence["death_time"]}
         changed = False
         audit = {"title": title, "qid": qid}
+        pinned_death = "source_observation" in old.get(KEY, {}).get("death_date", {})
         if old.get(KEY):
+            comparison = merge_observation(old, evidence, ())
+            if pinned_death and evidence["death_time"] is not None:
+                comparison["death_time"] = evidence["death_time"]
             audit["reviewed_source_disagreements"] = reviewed_disagreements(
-                merge_observation(old, evidence, ()))
+                comparison)
         for side in ("birth", "death"):
             field = "{}_time".format(side)
             # On selected reviewed records, capture changed source evidence
             # even if this side was already populated. Never clear it on absence.
-            if old.get(KEY) and evidence[field] and evidence[field].get("status") == "available" and evidence[field] != old.get(field):
+            if side == "death" and pinned_death and evidence[field] != old.get(field):
+                side_audit = {"status": "unchanged", "reason": "retained_reviewed_death_evidence",
+                              "proposal": None, "legacy_comparison": _source_diagnostics(old, evidence, side)}
+            elif old.get(KEY) and evidence[field] and evidence[field].get("status") == "available" and evidence[field] != old.get(field):
                 side_audit = {"status": "proposed", "reason": "updated_reviewed_source_observation",
                               "proposal": evidence[field],
                               "legacy_comparison": _source_diagnostics(old, evidence, side)}

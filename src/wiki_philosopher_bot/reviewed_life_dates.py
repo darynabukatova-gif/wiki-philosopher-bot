@@ -35,7 +35,7 @@ def validate_reviews(wd):
             "value", "previous_value", "reason", "source_urls", "reviewed_at", "observed_evidence"
         }
         if field not in FIELDS or not isinstance(decision, dict) or set(decision) not in (
-            required, required | {"verification"}
+            required, required | {"verification"}, required | {"source_observation"}
         ):
             errors.append(label + ": invalid field or decision keys")
             continue
@@ -73,6 +73,22 @@ def validate_reviews(wd):
                 raise ValueError
         except (ValueError, TypeError, AttributeError, OverflowError):
             errors.append(label + ": reviewed_at must include a timezone")
+        if "source_observation" in decision:
+            observation = decision["source_observation"]
+            try:
+                from wiki_philosopher_bot.wikipedia_api import wikidata_time_claim_evidence
+                stamp = datetime.fromisoformat(observation["retrieved_at"])
+                statement = observation["statement"]
+                evidence = wikidata_time_claim_evidence("P570", statement)
+                if (field != "death_date" or set(observation) != {"retrieved_at", "statement"}
+                        or stamp.utcoffset() is None or not statement["id"].startswith(qid + "$")
+                        or evidence != decision["observed_evidence"] or evidence != wd.get("death_time")
+                        or evidence["raw_time"] != "+" + decision["value"] + "T00:00:00Z"
+                        or evidence["precision"] != 11 or evidence["rank"] == "deprecated"
+                        or evidence["calendar_model"] != "http://www.wikidata.org/entity/Q1985727"):
+                    raise ValueError
+            except (ValueError, TypeError, AttributeError, KeyError):
+                errors.append(label + ": invalid retained Wikidata statement provenance")
     for side in ("birth", "death"):
         year, exact = side + "_year", side + "_date"
         day = _day(wd.get(exact))
@@ -219,6 +235,8 @@ def preserve_reviews(old, candidate):
             candidate[field] = deepcopy(old[field])
     for field, decision in reviews.items():
         candidate[field] = decision["value"]
+        if field == "death_date" and "source_observation" in decision:
+            candidate["death_time"] = deepcopy(decision["observed_evidence"])
     for side in ("birth", "death"):
         year, exact = side + "_year", side + "_date"
         day = _day(candidate.get(exact))
