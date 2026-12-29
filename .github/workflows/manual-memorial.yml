@@ -1,0 +1,86 @@
+name: Manual public memorial
+
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        type: choice
+        options: [review, prepare, inspect, dispatch, mark-sent, retry, cancel]
+        required: true
+      qid:
+        description: Exact Wikidata QID
+        required: true
+        type: string
+      confirmation:
+        description: Review digest for prepare, frozen manifest digest for other writes
+        type: string
+      reviewed_at:
+        description: Review timestamp (prepare only)
+        type: string
+      authorize:
+        description: Explicitly authorize this operation
+        type: boolean
+        default: false
+      note:
+        description: Reconciliation note (omit chat IDs and credentials)
+        type: string
+      message_id:
+        description: Verified Telegram message ID (mark-sent only)
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wiki-philosopher-authoritative-data
+  cancel-in-progress: false
+
+jobs:
+  memorial:
+    if: ${{ vars.ENABLE_PUBLIC_MEMORIAL_WORKFLOW == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Require independent private repository
+        env:
+          DATA_REPOSITORY: ${{ vars.DATA_REPOSITORY }}
+          GH_TOKEN: ${{ secrets.DATA_REPO_TOKEN }}
+        run: |
+          set -euo pipefail
+          [[ "$DATA_REPOSITORY" =~ ^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$ ]]
+          [[ "${DATA_REPOSITORY,,}" != "${GITHUB_REPOSITORY,,}" ]]
+          [[ "$(gh api "repos/$DATA_REPOSITORY" --jq .private 2>/dev/null)" == true ]]
+      - uses: actions/checkout@v7
+        with:
+          repository: ${{ vars.DATA_REPOSITORY }}
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          ref: main
+          path: private-data
+          fetch-depth: 0
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.11'
+      - run: python -m pip install .
+      - name: Execute one authorized operation
+        env:
+          ENABLE_PUBLIC_MEMORIAL_WORKFLOW: ${{ vars.ENABLE_PUBLIC_MEMORIAL_WORKFLOW }}
+          CHANNEL_TELEGRAM_CHAT_ID: ${{ secrets.CHANNEL_TELEGRAM_CHAT_ID }}
+          RECENT_DEATH_TELEGRAM_CHAT_ID: ${{ secrets.RECENT_DEATH_TELEGRAM_CHAT_ID }}
+          TELEGRAM_TOKEN: ${{ secrets.TELEGRAM_TOKEN }}
+          ACTION: ${{ inputs.action }}
+          QID: ${{ inputs.qid }}
+          CONFIRMATION: ${{ inputs.confirmation }}
+          REVIEWED_AT: ${{ inputs.reviewed_at }}
+          AUTHORIZE: ${{ inputs.authorize }}
+          NOTE: ${{ inputs.note }}
+          MESSAGE_ID: ${{ inputs.message_id }}
+        run: |
+          set -euo pipefail
+          git -C private-data config user.name "github-actions[bot]"
+          git -C private-data config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          args=(--repository private-data "--qid=$QID" "--confirm=$CONFIRMATION" "--reviewed-at=$REVIEWED_AT" "--note=$NOTE")
+          if [[ "$AUTHORIZE" == true ]]; then args+=(--authorize); fi
+          if [[ -n "$MESSAGE_ID" ]]; then args+=("--message-id=$MESSAGE_ID"); fi
+          python -m wiki_philosopher_bot.cli.production_memorial "$ACTION" "${args[@]}"

@@ -614,3 +614,57 @@ serializes production writers in that repository. A later workflow needs both
 that group and a durable handoff for the latest memorial store, including the
 pre-send uncertainty checkpoint. This phase installs no workflow or production
 opt-in.
+
+### Production memorial checkpointing (Phase 11D.5a)
+
+The **Manual public memorial** workflow is manual only and gated by the
+repository variable `ENABLE_PUBLIC_MEMORIAL_WORKFLOW=true`. Leave it unset
+until activation is approved. It uses `DATA_REPOSITORY` (a separate private
+repository on `main`), `DATA_REPO_TOKEN` (access to repository metadata and
+permission to push checkpoints), `CHANNEL_TELEGRAM_CHAT_ID`, and
+`TELEGRAM_TOKEN`. When configured, `RECENT_DEATH_TELEGRAM_CHAT_ID` is checked
+separately. The workflow verifies repository privacy, and dispatch verifies
+that Telegram returns the configured numeric destination with type `channel`.
+Restrict workflow execution to authorized operators. Keep the private branch
+protected against force pushes and deletion while allowing the workflow
+credential to fast-forward it. Take part in the same Actions concurrency group
+as normal publication and recent-death reporting.
+
+The production store is `memorial-publication.sqlite` on private `origin/main`.
+It holds the existing memorial manifest, history, and verified photo bytes in
+one SQLite snapshot. A runner reads both the canonical record and the store
+from the same verified Git revision. It uses a temporary SQLite working copy
+and writes a standalone, integrity-checked backup in rollback journal mode.
+The Git checkpoint changes only the store path. It does not import disposable
+private tests or rewrite the canonical database. Retain the latest store and
+its Git history. Do not copy an old store over the current file. Store removal,
+known obsolete blobs, and updates outside the checkpoint path are refused.
+
+1. Run `review` for one exact QID and review the evidence and destination.
+   Pass its timestamp and digest to `prepare` with explicit authorization.
+   Preparation freezes the content and verifies the remote pending checkpoint.
+2. Run `inspect` on a new runner and approve the exact manifest. Pass that
+   digest to `dispatch` with explicit authorization. The current reviewed
+   evidence, 30-day freshness and 24-hour authorization must still match.
+3. Before any Telegram call in dispatch, checkpoint `unknown` remotely. Each
+   checkpoint must be a fast-forward from the expected tip and be confirmed
+   at the remote after push. A losing runner stops. After checking the
+   channel, dispatch checks expiry and the remote tip again, then issues one
+   publication request.
+4. Confirmed delivery records `sent` and the message ID. Definite rejection
+   records `failed`. An interrupted or inconclusive operation can leave
+   `unknown`, including when Telegram accepted a post but the final Git push
+   failed. Inspect the latest private checkpoint and the channel after the
+   prior runner stops. Record verified delivery with `mark-sent`, or close the
+   attempt with `cancel` and a note. `retry` requires definite failure and
+   explicit authorization. It keeps the original manifest and remains subject
+   to eligibility and expiry. There is no automatic resend or backfill.
+
+Telegram delivery and Git persistence cannot be made atomic. The persisted
+`unknown` state deliberately blocks repeat dispatch even if the request never
+left the runner. These protections assume an intact private branch and that
+writers use the guarded path. A privileged rewrite of the remote history, or
+an out-of-band Telegram send, is outside that guarantee. Treat an unexpected
+checkpoint or restore as a reconciliation incident. Full database snapshots
+also add binary history to the private repository, so monitor growth as
+memorial media accumulates.

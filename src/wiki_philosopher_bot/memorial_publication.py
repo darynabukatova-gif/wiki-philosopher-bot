@@ -171,12 +171,14 @@ def _send_photo(*args):
 
 
 def dispatch(db, key, entry, chat, token, *, confirm, now,
-             text_sender=_send_text, photo_sender=_send_photo):
+             text_sender=_send_text, photo_sender=_send_photo, checkpoint=None):
     with _dispatch_lock(db):
-        return _dispatch(db, key, entry, chat, token, confirm, now, text_sender, photo_sender)
+        return _dispatch(db, key, entry, chat, token, confirm, now, text_sender,
+                         photo_sender, checkpoint)
 
 
-def _dispatch(db, key, entry, chat, token, confirm, now, text_sender, photo_sender):
+def _dispatch(db, key, entry, chat, token, confirm, now, text_sender, photo_sender,
+              checkpoint):
     record = inspect(db, key)
     manifest = record["manifest"]
     _, binding, _ = review(entry, chat, now)
@@ -187,6 +189,8 @@ def _dispatch(db, key, entry, chat, token, confirm, now, text_sender, photo_send
     image = db.execute("SELECT image FROM memorial WHERE event=? AND destination=?", key).fetchone()[0]
     # Commit the ambiguity barrier before entering transport, even on abrupt process exit.
     _transition(db, key, ("pending",), "unknown", "dispatch entered", now)
+    if checkpoint is not None:
+        checkpoint("unknown")
     url = "https://api.telegram.org/bot" + token
     if image is None:
         result = text_sender(payload["message_html"], url + "/sendMessage", chat)
@@ -201,6 +205,8 @@ def _dispatch(db, key, entry, chat, token, confirm, now, text_sender, photo_send
     else:
         return "unknown"
     _transition(db, key, ("unknown",), state, "Telegram result", now, result.message_id)
+    if checkpoint is not None:
+        checkpoint(state)
     return state
 
 
